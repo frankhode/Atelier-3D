@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { DIRECT_LIGHT_VERSION, DIRECT_RECEIVERS, DIRECT_MASK_GLSL } from "../core/light-confinement.js";
+import { DIRECT_LIGHT_VERSION, DIRECT_RECEIVERS, DIRECT_MASK_GLSL, UPPER_BOUNCE_GAIN } from "../core/light-confinement.js";
 import { SURFACE_PANELS, SURFACE_SPOT_ANGLE, SURFACE_SPOT_PENUMBRA } from "./surface-lighting.js";
 
 const URL = `${import.meta.env?.BASE_URL ?? "/"}models/sala-v04-bounces.json?v=4`;
@@ -39,6 +39,7 @@ uniform vec3 uBounceDims;
 uniform vec3 uBounceMaxFirst;
 uniform vec3 uBounceMaxSecond;
 uniform vec3 uBounceSources;
+uniform vec3 uBounceSourceGain;
 uniform vec3 uBounceReflectance;
 uniform float uBounceStrength;
 
@@ -75,8 +76,9 @@ vec3 roomBounce(vec3 viewNormal) {
                 bounceLobe(grid,6.0+lz,uBounceMaxSecond)*w.z;
   // The texture stores unit-reflectance irradiance, RGB = source groups.
   // Sum in linear space, before tone mapping and receiver BRDF evaluation.
-  float e1 = dot(first, uBounceSources);
-  float e2 = dot(second, uBounceSources);
+  vec3 weightedSources = uBounceSources * uBounceSourceGain;
+  float e1 = dot(first, weightedSources);
+  float e2 = dot(second, weightedSources);
   return coverage*uBounceStrength*(e1*uBounceReflectance +
                                   e2*uBounceReflectance*uBounceReflectance);
 }
@@ -98,6 +100,7 @@ export class BounceStudy {
       uBounceMaxFirst:{value:new THREE.Vector3()},
       uBounceMaxSecond:{value:new THREE.Vector3()},
       uBounceSources:{value:new THREE.Vector3()},
+      uBounceSourceGain:{value:new THREE.Vector3(UPPER_BOUNCE_GAIN,1,1)},
       uBounceReflectance:{value:new THREE.Color()},
       uBounceStrength:{value:0}
     };

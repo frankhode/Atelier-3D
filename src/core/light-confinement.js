@@ -1,6 +1,10 @@
 // The pictorial lighting contract, shared by the offline diffuse transport
 // and the runtime receiving materials. Coordinates are in the reference room.
 export const DIRECT_LIGHT_VERSION = 1;
+// Match the practical range of the painter's bounce slider after removing
+// direct illumination from the entire lower room. Purely indirect gain:
+// the direct principal light and the relative lateral strengths are untouched.
+export const UPPER_BOUNCE_GAIN = 4;
 export const DIRECT_RECEIVERS = Object.freeze({indirect:0, back:1, stairs:2, figure:3});
 export const STAIR_LIGHT = Object.freeze({
   startX:2.3, endX:8.2, width:1.4, rise:.175, run:.30, landingY:2.8,

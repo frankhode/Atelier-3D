@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import * as THREE from "three";
-import { DIRECT_LIGHT_VERSION } from "../src/core/light-confinement.js";
+import { DIRECT_LIGHT_VERSION, UPPER_BOUNCE_GAIN } from "../src/core/light-confinement.js";
 import { BounceStudy, decodeBounceField } from "../src/scene/bounce-study.js";
 import { defaultProject } from "../src/core/defaults.js";
 import { bounceDemoProject } from "../src/core/surfaces.js";
@@ -41,6 +41,7 @@ test("bounce uniforms follow the source mix, reference transform, reflectance an
   const u=study.uniforms;
   assert.equal(u.uBounceStrength.value,.35);
   assert.deepEqual(u.uBounceSources.value.toArray(),[1,.12,.08]);
+  assert.deepEqual(u.uBounceSourceGain.value.toArray(),[UPPER_BOUNCE_GAIN,1,1]);
   p.surfaces.left=0;p.surfaces.bounce=.7;
   p.models[0].transform.position=[2,3,4];
   p.models[0].transform.scale=2;

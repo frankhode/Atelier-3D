@@ -190,7 +190,7 @@ try {
  const shadow100=await shadowMean();
  const floorIndirect=await worldPixel('atelier3d:bounce-study:v1',[4.1,0,4.6]);
  assert.ok(floorIndirect>floorDirect+3,'Reflected upper light must reach the lower room.');
- console.log('Luminance in upper-source shadow (0,35,100% bounces):',{shadowDirect,shadow35,shadow100});
+ console.log('Luminance in upper-source shadow (0,35,100% bounces):',{shadowDirect,shadow35,shadow100,floorDirect,floorIndirect});
  assert.ok(shadow35>shadowDirect+3,'Reflected light must lift the shadow without an ambient source.');
  assert.ok(shadow100>shadow35+3,'Increasing the bounce gain must lift the shadow.');
  await page.locator('#close-panel').click();
