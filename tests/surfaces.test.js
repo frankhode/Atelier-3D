@@ -24,7 +24,7 @@ test("older projects keep their mode; area intensity and original lights round-t
   assert.throws(() => validateProject(demo));
 });
 
-test("surfaces suppress the point lights and ambient without changing their settings; each group is independently dimmable", () => {
+test("surfaces suppress ambient and point lights, rendering only the upper emitter as direct light", () => {
   const p = defaultProject();
   const lighting = new Lighting(new THREE.Scene(), p);
   assert.ok(lighting.surfaces.samples.every(({light}) => !light.visible));
@@ -35,7 +35,7 @@ test("surfaces suppress the point lights and ambient without changing their sett
   assert.equal(lighting.ambient.intensity, 0);
   const samples = lighting.surfaces.samples;
   assert.equal(samples.length, 8);
-  assert.ok(samples.every(({light}) => light.visible && light.castShadow));
+  assert.ok(samples.every(({panel,light}) => panel.group==="upper" ? light.visible && light.castShadow : !light.visible && light.intensity===0));
   const previous = samples.map(({light}) => light.intensity);
   p.surfaces.left = 0;
   p.surfaces.upper *= 0.5;
@@ -43,7 +43,7 @@ test("surfaces suppress the point lights and ambient without changing their sett
   samples.forEach(({panel,light},i) => {
     if(panel.group === "left") assert.equal(light.visible,false);
     else if(panel.group === "upper") assert.equal(light.intensity, previous[i]/2);
-    else assert.equal(light.intensity, previous[i]);
+    else assert.equal(light.intensity, 0);
   });
   p.surfaces.enabled = false;
   lighting.apply();
@@ -65,7 +65,7 @@ test("surface emitters remain attached to the reference room when translated and
   assert.equal(sample.intensity,intensity*4);
 });
 
-test("legacy surface files retain a direct-only composition, and the new isolated study starts with diffuse bounces",()=>{
+test("legacy surface files without bounce keep zero gain; new isolated study starts with diffuse bounces",()=>{
   const p = defaultProject();
   p.surfaces.enabled = true;
   delete p.surfaces.bounce;
@@ -89,11 +89,11 @@ test("the former frontal intensity migrates to the right lateral group without c
   const sample=lighting.surfaces.samples.filter(({panel})=>panel.group==="right");
   assert.equal(sample.length,2);
   for(const {light} of sample){
-    // Both emitters illuminate from the lower room through its two openings.
+    // These locations remain the virtual origins of the lateral bounce field.
     assert.ok(light.position.x>8.4 && light.position.x<11.2);
     assert.ok(light.position.y>0 && light.position.y<2.3);
     assert.ok(light.target.position.x<light.position.x);
     assert.equal(light.target.position.z,light.position.z);
-    assert.ok(light.intensity>0 && light.visible);
+    assert.ok(light.intensity===0 && !light.visible);
   }
 });

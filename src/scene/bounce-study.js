@@ -1,11 +1,12 @@
 import * as THREE from "three";
+import { DIRECT_LIGHT_VERSION, DIRECT_RECEIVERS, DIRECT_MASK_GLSL } from "../core/light-confinement.js";
 import { SURFACE_PANELS, SURFACE_SPOT_ANGLE, SURFACE_SPOT_PENUMBRA } from "./surface-lighting.js";
 
-const URL = `${import.meta.env?.BASE_URL ?? "/"}models/sala-v04-bounces.json?v=3`;
+const URL = `${import.meta.env?.BASE_URL ?? "/"}models/sala-v04-bounces.json?v=4`;
 const LAYERS = 12; // 6 normal lobes × 2 reflection orders
 const validVector = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 export function decodeBounceField(field) {
-  if (!field || field.version !== 1 || !validVector(field.dims) ||
+  if (!field || field.version !== 1 || field.confinement !== DIRECT_LIGHT_VERSION || !validVector(field.dims) ||
       field.dims.some(v => !Number.isInteger(v) || v < 2 || v > 64) ||
       field.dims[2] * LAYERS > 256 || !validVector(field.min) || !validVector(field.max) ||
       field.min.some((v,i)=>v>=field.max[i]) ||
@@ -86,8 +87,8 @@ export class BounceStudy {
     this.state=state;
     this.ready=false;
     this.error=null;
-    this.material=neutralMaterial.clone();
-    this.material.name="Atelier · superficies con rebotes";
+    this.neutralMaterial=neutralMaterial;
+    this.materials=new Map();
     this.uniforms={
       uBounceField:{value:null},
       uBounceWorldToRoom:{value:new THREE.Matrix4()},
@@ -100,9 +101,16 @@ export class BounceStudy {
       uBounceReflectance:{value:new THREE.Color()},
       uBounceStrength:{value:0}
     };
-    this.material.customProgramCacheKey=()=> "atelier-bounce-v1";
-    this.material.onBeforeCompile=shader=>{
-      Object.assign(shader.uniforms,this.uniforms);
+    this.material=this.materialFor("indirect");
+  }
+  materialFor(receiver) {
+    if(this.materials.has(receiver))return this.materials.get(receiver);
+    const material=this.neutralMaterial.clone();
+    material.name="Atelier · luz confinada · "+receiver;
+    const uniforms={...this.uniforms,uDirectReceiver:{value:DIRECT_RECEIVERS[receiver]??0}};
+    material.customProgramCacheKey=()=> "atelier-bounce-confined-v1-"+receiver;
+    material.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,uniforms);
       shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 vBounceWorld;");
       shader.vertexShader=shader.vertexShader.replace("#include <project_vertex>",[
         "#include <project_vertex>",
@@ -111,10 +119,17 @@ export class BounceStudy {
         "#ifdef USE_INSTANCING","bounceWorld = instanceMatrix * bounceWorld;","#endif",
         "vBounceWorld = (modelMatrix * bounceWorld).xyz;"
       ].join("\n"));
-      shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\n"+declarations);
+      shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\n"+declarations+DIRECT_MASK_GLSL);
+      // Only upper-storey emitters are rendered as real lights. Mask their
+      // diffuse AND specular direct terms; indirect transport is untouched.
       shader.fragmentShader=shader.fragmentShader.replace("#include <lights_fragment_end>",
+        "float upperMask = confinedUpperLight((uBounceWorldToRoom * vec4(vBounceWorld,1.0)).xyz);\n"+
+        "reflectedLight.directDiffuse *= upperMask;\nreflectedLight.directSpecular *= upperMask;\n"+
         "#if defined( RE_IndirectDiffuse )\n irradiance += roomBounce(geometryNormal);\n#endif\n#include <lights_fragment_end>");
     };
+    this.materials.set(receiver,material);
+    this.apply();
+    return material;
   }
   async load(referenceText) {
     if(this.ready)return true;
@@ -142,20 +157,21 @@ export class BounceStudy {
   }
   apply() {
     const p=this.state,u=this.uniforms,s=p.surfaces;
-    const room=p.models.find(m=>m.id==="sala-v04" && m.visible);
-    this.material.color.set(p.appearance.material);
-    u.uBounceReflectance.value.copy(this.material.color);
+    const room=p.models.find(m=>m.id==="sala-v04");
+    for(const material of this.materials.values())material.color.set(p.appearance.material);
+    u.uBounceReflectance.value.set(p.appearance.material);
     u.uBounceSources.value.set(s?.upper??0,s?.left??0,s?.right??0);
-    u.uBounceStrength.value=this.ready && room && s?.enabled && !p.pictorial?.enabled ? s.bounce??0 : 0;
+    u.uBounceStrength.value=this.ready && room?.visible && s?.enabled && !p.pictorial?.enabled ? s.bounce??0 : 0;
     if(room){
       const {position,rotation,scale}=room.transform;
       u.uBounceWorldToRoom.value.compose(new THREE.Vector3(...position),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation.map(THREE.MathUtils.degToRad))),
         new THREE.Vector3(scale,scale,scale)).invert();
-    }
+    }else u.uBounceWorldToRoom.value.identity();
   }
   dispose() {
     this.uniforms.uBounceField.value?.dispose();
-    this.material.dispose();
+    for(const material of this.materials.values())material.dispose();
+    this.materials.clear();
   }
 }

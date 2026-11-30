@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import * as THREE from "three";
+import { DIRECT_LIGHT_VERSION } from "../src/core/light-confinement.js";
 import { BounceStudy, decodeBounceField } from "../src/scene/bounce-study.js";
 import { defaultProject } from "../src/core/defaults.js";
 import { bounceDemoProject } from "../src/core/surfaces.js";
@@ -10,6 +11,7 @@ const field=JSON.parse(await readFile(new URL("../public/models/sala-v04-bounces
 const obj=await readFile(new URL("../public/models/sala-v04.obj",import.meta.url),"utf8");
 
 test("the committed field matches the actual architecture and contains both reflection orders and source groups",()=>{
+  assert.equal(field.confinement,DIRECT_LIGHT_VERSION);
   assert.equal(field.geometrySha256,createHash("sha256").update(obj.trimEnd()).digest("hex"));
   const texture=decodeBounceField(field);
   const [nx,ny,nz]=field.dims,voxels=nx*ny*nz,bytes=texture.image.data;
@@ -25,6 +27,7 @@ test("the committed field matches the actual architecture and contains both refl
     assert.ok(bright>0,"each source provides a nonuniform indirect field");
     assert.ok(dark>0,"occlusion/facing produce dark areas");
   }
+  assert.throws(()=>decodeBounceField({...field,confinement:undefined}));
   assert.throws(()=>decodeBounceField({...field,angle:45}));
   assert.throws(()=>decodeBounceField({...field,data:"AA=="}));
   texture.dispose();

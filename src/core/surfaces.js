@@ -1,8 +1,8 @@
 // Relative source strengths. Independent from the existing point-light settings.
 export const SURFACE_GROUPS = [
-  { key: "upper", label: "Planta alta · luz principal" },
-  { key: "left", label: "Exterior izquierdo · ventanal" },
-  { key: "right", label: "Exterior derecho · aberturas" },
+  { key: "upper", label: "Planta alta · directa en fondo y escalera" },
+  { key: "left", label: "Exterior izquierdo · solo luz reflejada" },
+  { key: "right", label: "Exterior derecho · solo luz reflejada" },
 ];
 export function defaultSurfaces() {
   return { enabled: false, upper: 1, left: 0.12, right: 0.08, bounce: 0.35 };

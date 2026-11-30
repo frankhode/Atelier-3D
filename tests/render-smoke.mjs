@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
+import * as THREE from 'three';
 
 const server=spawn('npm',['run','preview','--','--host','127.0.0.1','--port','4179'],{stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32'});
 let browser;let output='';const errors=[];
@@ -118,23 +119,42 @@ try {
    await page.waitForFunction(seq=>window.__studyFrame?.sequence>seq,seq,{timeout:20000});
    await delay(250);
  }
- await freshFrame(()=>setSurfaces({left:0,right:0}));
+ // Sample actual room coordinates in the current perspective camera.
+ async function worldPixel(key, point){
+   await page.waitForFunction(key=>!!JSON.parse(localStorage.getItem(key)||'null')?.camera,key);
+   const data=await page.evaluate(key=>({camera:JSON.parse(localStorage.getItem(key)).camera,width:window.__studyFrame.width,height:window.__studyFrame.height}),key);
+   const c=new THREE.PerspectiveCamera(data.camera.fov,data.width/data.height,.01,100000);
+   c.position.fromArray(data.camera.position);c.up.fromArray(data.camera.up);c.zoom=data.camera.zoom;c.updateProjectionMatrix();c.lookAt(...data.camera.target);c.updateMatrixWorld();
+   const p=new THREE.Vector3(...point).project(c);
+   return page.evaluate(([x,y])=>{
+     const f=window.__studyFrame,cx=Math.round(x*f.width),cy=Math.round(y*f.height);let sum=0,n=0;
+     for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const i=4*((cy+dy)*f.width+cx+dx);sum+=(f.pixels[i]+f.pixels[i+1]+f.pixels[i+2])/3;n++;}
+     return sum/n;
+   },[(p.x+1)/2,(p.y+1)/2]);
+ }
+ const surfaceKey='atelier3d:surface-study:v1';
+ await freshFrame(()=>setSurfaces({left:0,right:0,bounce:0}));
  const surfaceMain=await mean();
+ const directBack=await worldPixel(surfaceKey,[5.0,3.45,0]);
+ const directFloor=await worldPixel(surfaceKey,[4.1,0,4.6]);
+ console.log('Confined upper source:',{surfaceMain,directBack,directFloor});
+ assert.ok(directBack>35,'The main light must directly illuminate the back wall.');
+ assert.ok(directFloor<3,'No upper-storey direct light may strike the main room floor.');
  await page.locator('#close-panel').click();
  await page.screenshot({path:'artifacts/surface-main.png'});
  await openPanel('lights');
  await freshFrame(()=>setSurface('upper',0));
  const surfaceDark=await mean();
- await freshFrame(()=>setSurface('right',0.4));
+ await freshFrame(()=>setSurfaces({left:1,right:1,bounce:0}));
  const surfaceFill=await mean();
  console.log('Actual WebGL surface luminances:',{surfaceMain,surfaceDark,surfaceFill});
- assert.ok(surfaceMain>surfaceDark+25,'The upper walls must visibly illuminate the room through the opening.');
- assert.ok(surfaceFill>surfaceDark+20,'A secondary area source must illuminate the room independently.');
+ assert.ok(surfaceMain>surfaceDark+10,'The upper walls must visibly illuminate the back and stairs through the opening.');
+ assert.ok(surfaceFill<5,'Lateral sources must not produce any direct light when rebounds are zero.');
  assert.ok(surfaceDark<5,'Zero intensities must leave the room in darkness.');
- await freshFrame(()=>setSurface('bounce',.8));
+ await freshFrame(()=>setSurface('bounce',1));
  const lateralReflected=await mean();
- console.log('Right lateral direct + indirect:',{surfaceFill,lateralReflected});
- assert.ok(lateralReflected>surfaceFill+5,'The right-hand source must generate independent diffuse bounces.');
+ console.log('Lateral reflected fill:',{surfaceFill,lateralReflected});
+ assert.ok(lateralReflected>surfaceFill+5,'Lateral source groups must still generate independent diffuse fill.');
  await page.locator('#close-panel').click();
  await page.screenshot({path:'artifacts/lateral-right.png'});
  await openPanel('lights');
@@ -159,6 +179,8 @@ try {
  });
  await freshFrame(()=>setSurfaces({left:0,right:0,bounce:0}));
  const shadowDirect=await shadowMean();
+ const floorDirect=await worldPixel('atelier3d:bounce-study:v1',[4.1,0,4.6]);
+ assert.ok(floorDirect<3,'In bounce study, the floor also has no direct illumination.');
  await page.locator('#close-panel').click();
  await page.screenshot({path:'artifacts/bounces-direct.png'});
  await openPanel('lights');
@@ -166,9 +188,11 @@ try {
  const shadow35=await shadowMean();
  await freshFrame(()=>setSurface('bounce',1));
  const shadow100=await shadowMean();
+ const floorIndirect=await worldPixel('atelier3d:bounce-study:v1',[4.1,0,4.6]);
+ assert.ok(floorIndirect>floorDirect+3,'Reflected upper light must reach the lower room.');
  console.log('Luminance in upper-source shadow (0,35,100% bounces):',{shadowDirect,shadow35,shadow100});
- assert.ok(shadow35>shadowDirect+8,'Reflected light must lift the shadow without an ambient source.');
- assert.ok(shadow100>shadow35+8,'Increasing the bounce gain must lift the shadow.');
+ assert.ok(shadow35>shadowDirect+3,'Reflected light must lift the shadow without an ambient source.');
+ assert.ok(shadow100>shadow35+3,'Increasing the bounce gain must lift the shadow.');
  await page.locator('#close-panel').click();
  await page.screenshot({path:'artifacts/bounces-100.png'});
  await openPanel('lights');

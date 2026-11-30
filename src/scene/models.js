@@ -2,6 +2,7 @@ import { buildFurniture } from "./furniture.js";
 import { buildPuppet } from "./puppets.js";
 import { BounceStudy } from "./bounce-study.js";
 import { PictorialStudy } from "./pictorial-study.js";
+import { directReceiver } from "../core/light-confinement.js";
 import { pictorialZone } from "../core/pictorial.js";
 import * as THREE from "three";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
@@ -128,6 +129,7 @@ export class ModelManager {
           ).forEach((m) => oldMaterials.add(m));
         node.material = this.material;
         node.userData.pictorialZone = pictorialZone(node.name);
+        node.userData.directReceiver = directReceiver(record.kind, node.name);
         node.castShadow = true;
         node.receiveShadow = true;
         const key = path || "0";
@@ -191,10 +193,10 @@ export class ModelManager {
   applyLook() {
     this.study.apply();
     this.bounceStudy.apply();
-    const useBounces = this.state.surfaces?.enabled && this.bounceStudy.ready &&
-      this.state.models.some(m=>m.id==="sala-v04" && m.visible);
+    // Direct confinement applies even while the diffuse map is loading or unavailable.
+    const useSurfaces = this.state.surfaces?.enabled;
     for (const entry of this.entries.values()) for (const object of entry.objects) {
-      object.mesh.material = this.state.pictorial?.enabled ? this.study.materialFor(object.mesh.userData.pictorialZone || "other") : useBounces ? this.bounceStudy.material : this.material;
+      object.mesh.material = this.state.pictorial?.enabled ? this.study.materialFor(object.mesh.userData.pictorialZone || "other") : useSurfaces ? this.bounceStudy.materialFor(object.mesh.userData.directReceiver || "indirect") : this.material;
     }
   }
   remove(id) {

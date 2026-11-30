@@ -4,6 +4,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { DIRECT_LIGHT_VERSION, directReceiver, upperDirectWeight } from "../src/core/light-confinement.js";
 import { SURFACE_PANELS, SURFACE_SPOT_ANGLE, SURFACE_SPOT_PENUMBRA } from "../src/scene/surface-lighting.js";
 
 const groups = ["upper", "left", "right"];
@@ -41,7 +42,7 @@ root.traverse(mesh=>{
     // The built-in pieces are closed convex solids (mostly boxes).
     if(dot(normal,sub(center,mid))>0)normal=scale(normal,-1);
     const n=Math.max(1,Math.ceil(Math.max(Math.hypot(...e1),Math.hypot(...e2),Math.hypot(...sub(b,c)))/patchSize));
-    const t={a,e1,e2,normal,mid,n,
+    const t={a,e1,e2,normal,mid,n,receiver:directReceiver("builtin",mesh.name),
       min:a.map((v,k)=>Math.min(v,b[k],c[k])), max:a.map((v,k)=>Math.max(v,b[k],c[k])),
       values:new Float32Array(n*n*2*6)};
     triangles.push(t);faces.push(t);patches+=n*n;
@@ -114,16 +115,21 @@ function* cells(t){
 const sources=SURFACE_PANELS.flatMap(panel=>panel.samples.map(p=>({
   p,axis:norm(panel.normal),power:panel.power/panel.samples.length,group:groups.indexOf(panel.group)
 })));
-function direct(p,normal) {
+function direct(p,normal,receiver) {
   const result=V(),o=madd(p,normal,EPS);
   for(const s of sources){
+    // The upper source may seed diffuse transport only on the back wall
+    // and stair architecture. Lateral groups approximate exterior reflected
+    // fill; these virtual sources are never rendered as direct spotlights.
+    const mask=s.group===0?upperDirectWeight(receiver,p):1;
+    if(mask<=0)continue;
     const delta=sub(s.p,o),r=Math.hypot(...delta),d=scale(delta,1/r),inc=dot(normal,d);
     if(inc<=0 || r<EPS)continue;
     const cone=-dot(s.axis,d);
     if(cone<=cosOuter)continue;
     if(trace(o,d,r-EPS,true))continue;
     const f=Math.min(1,Math.max(0,(cone-cosOuter)/(cosInner-cosOuter)));
-    result[s.group]+=s.power*inc*f*f*(3-2*f)/Math.max(0.01,r*r);
+    result[s.group]+=mask*s.power*inc*f*f*(3-2*f)/Math.max(0.01,r*r);
   }
   return result;
 }
@@ -131,7 +137,7 @@ console.log(triangles.length,"triangles;",patches,"surface patches");
 // Store outgoing radiances for unit diffuse reflectance. At runtime the
 // wall reflectance scales first-order transport once and second-order twice.
 for(const t of triangles)for(const {p,index} of cells(t)){
-  const e=direct(p,t.normal);
+  const e=direct(p,t.normal,t.receiver);
   for(let g=0;g<3;g++)t.values[index+g]=e[g]/PI;
 }
 console.log("First-order outgoing radiance computed");
@@ -214,7 +220,7 @@ for(let layer=0;layer<layers;layer++)for(let q=0;q<voxels;q++){
   bytes[base+3]=255;
 }
 const result={
-  version:1,dims,min,max,maxima,
+  version:1,confinement:DIRECT_LIGHT_VERSION,dims,min,max,maxima,
   geometrySha256:createHash("sha256").update(source.trimEnd()).digest("hex"),
   panels:JSON.stringify(SURFACE_PANELS),
   angle:SURFACE_SPOT_ANGLE,penumbra:SURFACE_SPOT_PENUMBRA,

@@ -658,14 +658,14 @@ export class Interface {
       this.models.bounceStudy?.error ? "Mapa de rebotes no disponible." :
       !this.models.bounceStudy?.ready ? "Cargando rebotes…" :
       room.hidden.length ? "Rebotes de la sala completa." : "";
-    const labels = {upper:"Planta alta",left:"Lateral izq.",right:"Lateral der."};
+    const labels = {upper:"Planta alta",left:"Rebote izq.",right:"Rebote der."};
     return this.lightingModes() +
       '<div class="surface-controls">' +
       SURFACE_GROUPS.map(({key,label}) => '<div class="surface-control" title="'+esc(label)+'">' +
         this.pictRange('surfaces.'+key,labels[key],0,2,.01) + '</div>').join('') +
-      '<div class="surface-control bounce-control" title="0% · directa; 100% · dos rebotes difusos">' +
+      '<div class="surface-control bounce-control" title="0% · solo luz de fondo y escalera; 100% · dos rebotes difusos">' +
         this.pictRange('surfaces.bounce','Rebotes',0,2,.01) + '</div>' +
-      (hint ? '<p class="hint surface-note">'+hint+'</p>' : '') +
+      '<p class="hint surface-note">Directa: fondo y escalera. Sala: solo rebotes.'+(hint? " "+hint:"")+'</p>' +
       '<button class="button surface-reset" data-action="surface-reset" title="Restablecer intensidades">'+icon("reset")+'Restablecer</button></div>';
   }
   pictRange(path,label,min=0,max=1,step=.01,suffix='%',scale=100) {

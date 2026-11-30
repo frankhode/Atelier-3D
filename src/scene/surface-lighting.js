@@ -12,7 +12,8 @@ export const SURFACE_PANELS = [
     samples: [[11.12, 3.45, 0.85], [11.12, 4.65, 1.65]] },
   { group: "upper", normal: [-0.85, -0.08, 0.5], power: 180,
     samples: [[8.85, 3.6, 0.14], [10.1, 4.6, 0.14]] },
-  // Secondary sources on opposite sides, behind the left French window and
+  // Virtual sources for diffuse fill on opposite sides; only used by the bake.
+  // Behind the left French window and
   // the two right-hand openings below the upper storey, at figure height.
   { group: "left", normal: [1, 0, 0], power: 300,
     samples: [[-1.25, 1.15, 2.45], [-1.25, 2.05, 3.95]] },
@@ -48,7 +49,8 @@ export class SurfaceLighting {
     );
     const size = state.appearance.quality === "high" ? 2048 : 1024;
     for (const { panel, origin, light } of this.samples) {
-      const strength = active ? state.surfaces[panel.group] : 0;
+      // Never render lateral fill as directly incident beams in this mode.
+      const strength = active && panel.group === "upper" ? state.surfaces.upper : 0;
       light.visible = strength > 0;
       light.intensity = panel.power * strength * scale ** 2 / panel.samples.length;
       light.position.set(...origin).applyMatrix4(matrix);
