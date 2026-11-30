@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { SURFACE_PANELS, SURFACE_SPOT_ANGLE, SURFACE_SPOT_PENUMBRA } from "./surface-lighting.js";
 
-const URL = `${import.meta.env?.BASE_URL ?? "/"}models/sala-v04-bounces.json?v=2`;
+const URL = `${import.meta.env?.BASE_URL ?? "/"}models/sala-v04-bounces.json?v=3`;
 const LAYERS = 12; // 6 normal lobes × 2 reflection orders
 const validVector = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 export function decodeBounceField(field) {

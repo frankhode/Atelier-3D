@@ -1,3 +1,4 @@
+import { isFurnitureType } from "./furniture.js";
 import { validatePose, constrainPose, ANATOMICAL_RIG } from "./puppets.js";
 import { validateSurfaces } from "./surfaces.js";
 import { validatePictorial } from "./pictorial.js";
@@ -112,12 +113,13 @@ export function validateProject(input) {
     }),
     poses: validateLibrary(input.poses),
     models: input.models.map((m) => {
-      if (!m || !["builtin", "obj", "glb", "puppet"].includes(m.kind) || !m.transform)
+      if (!m || !["builtin", "obj", "glb", "puppet", "furniture"].includes(m.kind) || !m.transform)
         fail("modelo");
       const id = text(m.id, "identificador", 100);
       if (!id || ids.has(id) || (m.kind === "builtin" && id !== "sala-v04"))
         fail("identificador de modelo");
       ids.add(id);
+      if (m.kind === "furniture" && !isFurnitureType(m.furnitureType)) fail("tipo de mueble");
       let source = null;
       if (["obj","glb"].includes(m.kind) && m.source != null) {
         source = text(
@@ -140,6 +142,7 @@ export function validateProject(input) {
         name: text(m.name, "nombre de modelo"),
         kind: m.kind,
         source,
+        ...(m.kind === "furniture" ? { furnitureType: m.furnitureType } : {}),
         ...(m.kind === "puppet" ? { pose: validatePoseForRig(m.pose,m.poseRig), ...validatePoseRig(m.poseRig), ...validateSupport(m.support), ...(m.poseRotation !== undefined ? { poseRotation: vector(m.poseRotation, "orientación de pose", -180, 180) } : {}), magnet: bool(m.magnet, "imán") } : {}),
         visible: bool(m.visible, "visibilidad de modelo"),
         hidden: m.hidden.map((h) => text(h, "identificador de objeto", 1000)),

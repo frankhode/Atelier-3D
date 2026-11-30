@@ -1,3 +1,4 @@
+import { buildFurniture } from "./furniture.js";
 import { buildPuppet } from "./puppets.js";
 import { BounceStudy } from "./bounce-study.js";
 import { PictorialStudy } from "./pictorial-study.js";
@@ -6,7 +7,7 @@ import * as THREE from "three";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MAX_MODEL_BYTES } from "../core/defaults.js";
-const referenceURL = `${import.meta.env?.BASE_URL ?? "/"}models/sala-v04.obj`;
+const referenceURL = `${import.meta.env?.BASE_URL ?? "/"}models/sala-v04.obj?v=3`;
 export function bytesToBase64(bytes) {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 8192)
@@ -77,6 +78,7 @@ export class ModelManager {
   }
   async parse(record) {
     if (record.kind === "puppet") return buildPuppet(record.pose, this.material, record.poseRotation, record.poseRig).root;
+    if (record.kind === "furniture") return buildFurniture(record.furnitureType, this.material);
     if (record.kind === "builtin") {
       if (!this.referenceText) {
         const response = await fetch(referenceURL);

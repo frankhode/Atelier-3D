@@ -49,7 +49,7 @@ test("the single menu starts closed, opens one panel at a time and leaves the sc
   assert.equal(menu.hidden,true);
   assert.equal(d.querySelector("#panel").hidden,false);
   assert.equal(f.ui.activePanel,"objects");
-  assert.equal(d.querySelectorAll(".object-row").length,64);
+  assert.equal(d.querySelectorAll(".object-row").length,65);
   toggle.click();
   d.querySelector('[data-panel="camera"]').click();
   assert.equal(f.ui.activePanel,"camera");
@@ -419,5 +419,21 @@ test("pose workshop displays anatomical joint ranges and the ten composition pre
   assert.equal(f.document.querySelectorAll('[data-action="puppet-adjust"]').length,4);
   editor.record.pose.rElbow[0]=-45;f.ui.syncPoseControls();
   assert.equal(rows[0].value,"45");
+  await f.window.happyDOM.close();
+});
+
+test("furniture catalog dispatches individual and set additions and disables existing pieces", async()=>{
+  const f=await fixture(),d=f.document;
+  f.ui.open("objects");
+  d.querySelector('[data-action="furniture-add"][data-value="sofa"]').click();
+  assert.deepEqual(f.calls.at(-1),["furniture-add","sofa",undefined]);
+  d.querySelector('[data-action="furniture-add"][data-value="all"]').click();
+  assert.deepEqual(f.calls.at(-1),["furniture-add","all",undefined]);
+  const {furnitureRecord}=await import("../src/scene/furniture.js");
+  const sofa=furnitureRecord("sofa",f.state.models[0]);
+  f.state.models.push(sofa);f.models.mount(await f.models.prepare(sofa));f.ui.refresh();
+  assert.equal(d.querySelector('[data-action="furniture-add"][data-value="sofa"]').disabled,true);
+  assert.equal(d.querySelector('[data-action="furniture-add"][data-value="all"]').disabled,false);
+  assert.ok(d.querySelector('[data-path="models.1.transform.scale"]'));
   await f.window.happyDOM.close();
 });

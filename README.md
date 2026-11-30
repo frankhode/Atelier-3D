@@ -64,11 +64,17 @@ Para mayor precisión están **Ajuste preciso del punto** (XYZ en metros) y **Or
 
 ## Sala de referencia y orientación
 
-Se incluye el archivo del proyecto `arquitectura_v04_orientacion_corregida.obj`, sin modificar sus vértices, como [`public/models/sala-v04.obj`](public/models/sala-v04.obj). Contiene **64 piezas** y una sala interior de **8,20 × 6,50 × 5,60 m**, además de ambientes contiguos a la derecha; las dimensiones exteriores totales son mayores.
+Se incluye el archivo del proyecto `arquitectura_v04_orientacion_corregida.obj`, adaptado a una escalera abierta, como [`public/models/sala-v04.obj`](public/models/sala-v04.obj). Contiene **65 piezas** y una sala interior de **8,20 × 6,50 × 5,60 m**, además de ambientes contiguos a la derecha; las dimensiones exteriores totales son mayores.
 
 Sistema de coordenadas diestro: **X hacia la derecha, Y arriba, +Z hacia el observador** en la vista frontal. La cámara inicial está delante, mirando hacia −Z; el primer peldaño está a la izquierda y el último a la derecha. Las transformaciones del taller usan escala uniforme positiva. Los tests comprueban tanto la geometría como la proyección de los peldaños para evitar inversiones especulares.
 
 La luz principal apunta desde el ambiente superior derecho a través de la abertura alta. Las otras dos ingresan por la puerta ventana izquierda y las aberturas bajas derechas. El techo está presente y cada pieza puede ocultarse para inspeccionar el interior. Las sombras usan mapas PCF de 1024; calidad alta usa 2048.
+
+## Escalera abierta y mobiliario
+
+Los quince peldaños conservan sus huellas y alturas; tienen 10 cm de espesor y se apoyan en una única zanca diagonal central. El descanso tiene 16 cm de espesor. La baranda, el orden de las piezas existentes y el identificador de sala no cambian, de modo que las composiciones guardadas siguen siendo compatibles. Se recalculó el campo de rebotes para la nueva geometría.
+
+En **Objetos → Muebles de la escena** podés incorporar de una vez el sofá, la mesa baja, la biblioteca abierta, el aparador y la alfombra, o elegirlos por separado. Las posiciones iniciales reproducen aproximadamente la composición de referencia y cada mueble puede transformarse y ocultarse independientemente. Son modelos procedurales en metros, con material neutro, sombras directas y superficies de apoyo utilizables por los maniquíes. Se guardan con el JSON y el almacenamiento local; el campo de rebotes sigue siendo el de la arquitectura, sin rebotes adicionales de los muebles.
 
 ## Ejecutar y verificar
 

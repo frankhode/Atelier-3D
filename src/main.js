@@ -15,6 +15,8 @@ import {
 import { aimLight, lightFromView } from "./scene/light-controls.js";
 import { setLightOrigin, presetOrigin } from "./scene/light-origins.js";
 import { angleForDiameter, BEAM_PRESETS } from "./core/light-beam.js";
+import { missingFurniture } from "./core/furniture.js";
+import { furnitureRecord } from "./scene/furniture.js";
 import { ModelManager, recordFromFile } from "./scene/models.js";
 import { JOINTS, PRESETS, COMPOSITION_PRESETS, ANATOMICAL_RIG, migrateLegacyPose, jointControls, setJointControl, PUPPET_HEIGHT, newPuppet, copyPose } from "./core/puppets.js";
 import { PoseEditor } from "./scene/pose-editor.js";
@@ -385,7 +387,19 @@ async function boot() {
     },
     action: async (name, value, id) => {
       const model = state.models.find((m) => m.id === id);
-      if (name === "puppet-new") {
+      if (name === "furniture-add") {
+        const types=missingFurniture(state.models,value);
+        if(!types.length){ui.notify("Los muebles elegidos ya están en la escena.");return;}
+        if(state.models.length+types.length>100){ui.notify("Máximo de 100 modelos por composición.");return;}
+        await withBusy(async()=>{
+          const room=state.models.find(m=>m.kind==="builtin");
+          const records=types.map(type=>furnitureRecord(type,room));
+          const staged=await models.prepareProject({models:records});
+          state.models.push(...records);staged.forEach(entry=>models.mount(entry));
+          ui.open("objects");ui.refresh();changed();
+          ui.notify(records.length===1?records[0].name+" incorporado a la escena.":records.length+" muebles incorporados a la escena.");
+        });
+      } else if (name === "puppet-new") {
         if(state.models.length>=100){ui.notify("Máximo de 100 modelos por composición.");return;}
         const n=state.models.filter(m=>m.kind==="puppet").length+1;
         startPose(newPuppet("Maniquí "+n),false);

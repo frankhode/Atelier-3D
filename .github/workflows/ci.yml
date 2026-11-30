@@ -28,6 +28,9 @@ jobs:
       - name: Verificar maniquíes en WebGL
         timeout-minutes: 3
         run: npm run test:puppets
+      - name: Verificar muebles en WebGL
+        timeout-minutes: 3
+        run: npm run test:furniture
       - uses: actions/upload-artifact@v4
         if: always()
         with:

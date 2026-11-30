@@ -24,7 +24,7 @@ export function validatePictorial(input) {
 }
 export function pictorialZone(name) {
   if (/barrote|pasamanos/i.test(name)) return 'rails';
-  if (/peldano|peldaño|descanso/i.test(name)) return 'stairs';
+  if (/peldano|peldaño|descanso|zanca_diagonal/i.test(name)) return 'stairs';
   if (/^muro_fondo$/i.test(name)) return 'back';
   if (/muro_izq|dintel_izquierdo|montante|travesano_superior|umbral/i.test(name)) return 'left';
   if (/^piso|^losa/i.test(name)) return 'floor';

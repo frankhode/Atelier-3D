@@ -13,14 +13,14 @@ const text = await readFile(
   new URL("../public/models/sala-v04.obj", import.meta.url),
   "utf8",
 );
-test("reference has 64 named pieces, measured room and staircase ascending +X", () => {
+test("reference has 65 named pieces, measured room and staircase ascending +X", () => {
   const root = new OBJLoader().parse(text);
   const first = root.getObjectByName("Peldano_01"),
     last = root.getObjectByName("Peldano_15");
   const bounds = (o) => new THREE.Box3().setFromObject(o);
   const a = bounds(first),
     b = bounds(last);
-  assert.equal(root.children.length, 64);
+  assert.equal(root.children.length, 65);
   assert.ok(b.max.y > a.max.y);
   assert.ok(b.min.x > a.max.x);
   assert.ok(

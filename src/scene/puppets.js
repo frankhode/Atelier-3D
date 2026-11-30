@@ -78,7 +78,7 @@ function surfaceMeshes(models, excludeId){
 }
 const normal=new THREE.Vector3(),normalMatrix=new THREE.Matrix3();
 function supports(hit){
-  if(!hit.face)return false;
+  if(!hit.face||/^zanca_diagonal/i.test(hit.object.name))return false;
   normal.copy(hit.face.normal).applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();
   // OBJ geometry may use reversed winding. Downward ray selects upper
   // surfaces; reject vertical sides and prefer upward-facing triangles.
@@ -98,12 +98,8 @@ export function nearestSupport(models,x,z,nearY,excludeId){
   if(bounds.isEmpty())return null;
   const ray=new THREE.Raycaster(new THREE.Vector3(x,Math.max(bounds.max.y+.1,nearY+1),z),new THREE.Vector3(0,-1,0));
   const hits=ray.intersectObjects(meshes,false).filter(supports);
-  // Prefer the top of a solid stair to the floor underneath it.
-  const staircase=hits.find(h=>/^(peldano|peldaño|descanso)/i.test(h.object.name));
-  if(staircase && nearY<=staircase.point.y+.35){
-    const closerAbove=hits.find(h=>h.point.y>staircase.point.y+.01 && Math.abs(h.point.y-nearY)<Math.abs(staircase.point.y-nearY));
-    if(!closerAbove)return staircase.point.clone();
-  }
+  // Open stairs may have accessible floor directly below. Keep the selected
+  // elevation rather than jumping from that floor to a tread overhead.
   hits.sort((a,b)=>Math.abs(a.point.y-nearY)-Math.abs(b.point.y-nearY));
   return hits[0]?.point.clone()??null;
 }
