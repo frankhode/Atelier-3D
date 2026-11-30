@@ -118,10 +118,9 @@ const sources=SURFACE_PANELS.flatMap(panel=>panel.samples.map(p=>({
 function direct(p,normal,receiver) {
   const result=V(),o=madd(p,normal,EPS);
   for(const s of sources){
-    // The upper source may seed diffuse transport only on the back wall
-    // and stair architecture. Lateral groups approximate exterior reflected
-    // fill; these virtual sources are never rendered as direct spotlights.
-    const mask=s.group===0?upperDirectWeight(receiver,p):1;
+    // The upper source may seed diffuse transport on the back wall, stairs, and the softly graded left wall.
+    // Lateral groups approximate exterior reflected fill independently.
+    const mask=s.group===0?upperDirectWeight(receiver,p,s.p):1;
     if(mask<=0)continue;
     const delta=sub(s.p,o),r=Math.hypot(...delta),d=scale(delta,1/r),inc=dot(normal,d);
     if(inc<=0 || r<EPS)continue;

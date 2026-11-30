@@ -12,7 +12,8 @@ export const SURFACE_PANELS = [
     samples: [[11.12, 3.45, 0.85], [11.12, 4.65, 1.65]] },
   { group: "upper", normal: [-0.85, -0.08, 0.5], power: 180,
     samples: [[8.85, 3.6, 0.14], [10.1, 4.6, 0.14]] },
-  // Virtual sources for diffuse fill on opposite sides; only used by the bake.
+  // Soft lateral sources on opposite sides. Runtime model fill has no hard
+  // shadow maps; the bake also uses them to estimate diffuse room fill.
   // Behind the left French window and
   // the two right-hand openings below the upper storey, at figure height.
   { group: "left", normal: [1, 0, 0], power: 300,
@@ -27,7 +28,7 @@ export class SurfaceLighting {
     this.samples = SURFACE_PANELS.flatMap(panel => panel.samples.map(origin => {
       const light = new THREE.SpotLight(0xffffff, 0, 0, THREE.MathUtils.degToRad(SURFACE_SPOT_ANGLE), SURFACE_SPOT_PENUMBRA, 2);
       light.name = "Superficie · " + panel.group;
-      light.castShadow = true;
+      light.castShadow = panel.group === "upper";
       light.shadow.bias = -0.0009;
       light.shadow.normalBias = 0.055;
       light.visible = false;
@@ -49,8 +50,9 @@ export class SurfaceLighting {
     );
     const size = state.appearance.quality === "high" ? 2048 : 1024;
     for (const { panel, origin, light } of this.samples) {
-      // Never render lateral fill as directly incident beams in this mode.
-      const strength = active && panel.group === "upper" ? state.surfaces.upper : 0;
+      // The receiving shader limits the lateral sources to the characters
+      // and furnishings, preserving the architectural bounce-only policy.
+      const strength = active ? state.surfaces[panel.group] : 0;
       light.visible = strength > 0;
       light.intensity = panel.power * strength * scale ** 2 / panel.samples.length;
       light.position.set(...origin).applyMatrix4(matrix);

@@ -3,6 +3,9 @@ import {spawn} from 'node:child_process';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import * as THREE from 'three';
+import { defaultProject } from '../src/core/defaults.js';
+import { bounceDemoProject } from '../src/core/surfaces.js';
+import { newPuppet, neutralPose } from '../src/core/puppets.js';
 
 const server=spawn('npm',['run','preview','--','--host','127.0.0.1','--port','4179'],{stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32'});
 let browser;let output='';const errors=[];
@@ -137,6 +140,12 @@ try {
  const surfaceMain=await mean();
  const directBack=await worldPixel(surfaceKey,[5.0,3.45,0]);
  const directFloor=await worldPixel(surfaceKey,[4.1,0,4.6]);
+ const backCorner=await worldPixel(surfaceKey,[.25,3.6,0]);
+ const leftCorner=await worldPixel(surfaceKey,[0,3.6,.25]);
+ const leftForward=await worldPixel(surfaceKey,[0,3.6,1.7]);
+ console.log('Wall continuity (back, left corner, left forward):',{backCorner,leftCorner,leftForward});
+ assert.ok(leftCorner<=backCorner+15,'The left wall must not be brighter than the adjacent back wall.');
+ assert.ok(leftForward<=leftCorner+8,'The principal value must fade toward the front along the left wall.');
  console.log('Confined upper source:',{surfaceMain,directBack,directFloor});
  assert.ok(directBack>35,'The main light must directly illuminate the back wall.');
  assert.ok(directFloor<3,'No upper-storey direct light may strike the main room floor.');
@@ -149,7 +158,7 @@ try {
  const surfaceFill=await mean();
  console.log('Actual WebGL surface luminances:',{surfaceMain,surfaceDark,surfaceFill});
  assert.ok(surfaceMain>surfaceDark+10,'The upper walls must visibly illuminate the back and stairs through the opening.');
- assert.ok(surfaceFill<5,'Lateral sources must not produce any direct light when rebounds are zero.');
+ assert.ok(surfaceFill<5,'Lateral sources must not strike the bare architectural room directly.');
  assert.ok(surfaceDark<5,'Zero intensities must leave the room in darkness.');
  await freshFrame(()=>setSurface('bounce',1));
  const lateralReflected=await mean();
@@ -221,6 +230,36 @@ try {
  await page.locator('#menu-toggle').click();
  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('atelier3d:bounce-study:v1')).camera),beforeClose,'Opening and closing editor must not alter saved camera');
 
+ // A figure deliberately in the lower room, with the ambient and bounce
+ // intensity at zero. Both lateral sources must shape it independently.
+ const fillProject=bounceDemoProject(defaultProject());
+ fillProject.surfaces={enabled:true,upper:0,left:0,right:0,bounce:0};
+ const figure=newPuppet("Prueba lateral",neutralPose());
+ figure.transform.position=[4.1,0,3.5];fillProject.models.push(figure);
+ await page.addInitScript(p=>{
+   if(new URLSearchParams(location.search).has('test-fill'))localStorage.setItem('atelier3d:bounce-study:v1',JSON.stringify(p));
+ },fillProject);
+ await page.setViewportSize({width:1350,height:800});
+ await page.goto('http://127.0.0.1:4179/?rebotes=1&test-fill=1');
+ await page.locator('#loading').waitFor({state:'hidden',timeout:30000});
+ await openPanel('lights');
+ async function figureValue(){
+   // Samples across the torso include its two curved lateral faces.
+   const pixels=await Promise.all([-.10,-.05,0,.05,.10].map(x=>worldPixel('atelier3d:bounce-study:v1',[4.1+x,1.28,3.6])));
+   return pixels.reduce((a,b)=>a+b,0)/pixels.length;
+ }
+ const unlitFigure=await figureValue();
+ await freshFrame(()=>setSurface('left',1));
+ const leftFigure=await figureValue();
+ const leftFloor=await worldPixel('atelier3d:bounce-study:v1',[4.9,0,4.6]);
+ await freshFrame(()=>setSurfaces({left:0,right:1}));
+ const rightFigure=await figureValue();
+ console.log('Independent modeling lights with zero room bounce:',{unlitFigure,leftFigure,rightFigure,leftFloor});
+ assert.ok(leftFigure>unlitFigure+5,'Left light models the lower-room mannequin without global bounces.');
+ assert.ok(rightFigure>unlitFigure+5,'Right light models the lower-room mannequin without global bounces.');
+ assert.ok(leftFloor<3,'The lateral modeling light must not reintroduce direct floor stripes.');
+ await page.locator('#close-panel').click();
+ await page.screenshot({path:'artifacts/lateral-modeling.png'});
  assert.deepEqual(errors,[],'The scene must compile its shaders and run without browser errors');
  console.log('WebGL render checks passed, including distinct plane values and a responsive painterly control.');
 } catch(error) { console.error('Browser diagnostics:',errors.map(message=>message.slice(0,1800))); throw error; } finally {await browser?.close();if(process.platform==='win32'){server.kill('SIGTERM');server.stdout.destroy();server.stderr.destroy();}else{try{process.kill(-server.pid,'SIGTERM');}catch(error){if(error.code!=='ESRCH')throw error;}}}

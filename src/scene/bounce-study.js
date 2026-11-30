@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { DIRECT_LIGHT_VERSION, DIRECT_RECEIVERS, DIRECT_MASK_GLSL, UPPER_BOUNCE_GAIN } from "../core/light-confinement.js";
 import { SURFACE_PANELS, SURFACE_SPOT_ANGLE, SURFACE_SPOT_PENUMBRA } from "./surface-lighting.js";
 
-const URL = `${import.meta.env?.BASE_URL ?? "/"}models/sala-v04-bounces.json?v=4`;
+const URL = `${import.meta.env?.BASE_URL ?? "/"}models/sala-v04-bounces.json?v=5`;
 const LAYERS = 12; // 6 normal lobes × 2 reflection orders
 const validVector = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 export function decodeBounceField(field) {
@@ -43,6 +43,8 @@ uniform vec3 uBounceSourceGain;
 uniform vec3 uBounceReflectance;
 uniform float uBounceStrength;
 
+${DIRECT_MASK_GLSL}
+
 // The six cardinal irradiance lobes are stacked in one 3D texture.
 // Alpha is probe validity; discard probes inside walls when interpolating.
 vec3 bounceLobe(vec3 grid, float layer, vec3 limit) {
@@ -53,27 +55,50 @@ vec3 bounceLobe(vec3 grid, float layer, vec3 limit) {
   vec3 encoded = clamp(texel.rgb / texel.a, 0.0, 1.0);
   return encoded * encoded * limit;
 }
-vec3 roomBounce(vec3 viewNormal) {
-  if (uBounceStrength <= 0.0) return vec3(0.0);
-  vec3 worldNormal = inverseTransformDirection(viewNormal, viewMatrix);
-  vec3 n = normalize(mat3(uBounceWorldToRoom) * worldNormal);
-  vec3 p = (uBounceWorldToRoom * vec4(vBounceWorld, 1.0)).xyz;
-  // Sample in free air just above a surface, rather than inside a thin wall.
-  p += n * 0.23;
-  vec3 outside = max(max(uBounceMin-p, p-uBounceMax), vec3(0.0));
-  float coverage = 1.0-smoothstep(0.28,0.65,length(outside));
-  if (coverage <= 0.0) return vec3(0.0);
-  vec3 grid = clamp((p-uBounceMin)/(uBounceMax-uBounceMin),0.0,1.0)*(uBounceDims-1.0);
+// Reuse exactly the same directional probe lookup for the ordinary surface
+// and, on the left wall only, the value of the back-wall corner.
+void sampleRoomBounce(vec3 grid, vec3 n, out vec3 first, out vec3 second) {
   vec3 w = n*n;
   float lx = n.x >= 0.0 ? 0.0 : 1.0;
   float ly = n.y >= 0.0 ? 2.0 : 3.0;
   float lz = n.z >= 0.0 ? 4.0 : 5.0;
-  vec3 first = bounceLobe(grid,lx,uBounceMaxFirst)*w.x +
-               bounceLobe(grid,ly,uBounceMaxFirst)*w.y +
-               bounceLobe(grid,lz,uBounceMaxFirst)*w.z;
-  vec3 second = bounceLobe(grid,6.0+lx,uBounceMaxSecond)*w.x +
-                bounceLobe(grid,6.0+ly,uBounceMaxSecond)*w.y +
-                bounceLobe(grid,6.0+lz,uBounceMaxSecond)*w.z;
+  first = bounceLobe(grid,lx,uBounceMaxFirst)*w.x +
+          bounceLobe(grid,ly,uBounceMaxFirst)*w.y +
+          bounceLobe(grid,lz,uBounceMaxFirst)*w.z;
+  second = bounceLobe(grid,6.0+lx,uBounceMaxSecond)*w.x +
+           bounceLobe(grid,6.0+ly,uBounceMaxSecond)*w.y +
+           bounceLobe(grid,6.0+lz,uBounceMaxSecond)*w.z;
+}
+vec3 roomGrid(vec3 p) {
+  return clamp((p-uBounceMin)/(uBounceMax-uBounceMin),0.0,1.0)*(uBounceDims-1.0);
+}
+vec3 roomBounce(vec3 viewNormal) {
+  if (uBounceStrength <= 0.0) return vec3(0.0);
+  vec3 worldNormal = inverseTransformDirection(viewNormal, viewMatrix);
+  vec3 n = normalize(mat3(uBounceWorldToRoom) * worldNormal);
+  vec3 point = (uBounceWorldToRoom * vec4(vBounceWorld, 1.0)).xyz;
+  // Sample in air, not in the solid receiver. Prevent interpolation across
+  // the thin landing/treads when the actual receiver is below the staircase.
+  vec3 p = point+n*.23;
+  vec3 outside = max(max(uBounceMin-p, p-uBounceMax), vec3(0.0));
+  float coverage = 1.0-smoothstep(0.28,0.65,length(outside));
+  if (coverage <= 0.0) return vec3(0.0);
+  vec3 grid = roomGrid(p);
+  float upperShield = stairProbeProtection(point,p,grid);
+  vec3 first,second;
+  sampleRoomBounce(grid,n,first,second);
+  // At the inside corner, carry the back wall's upper-source reflected value
+  // onto the perpendicular wall, then let it fade toward the front. Leave
+  // the other source channels independent.
+  if(uDirectReceiver > 3.5 && uDirectReceiver < 4.5 && n.x > .1) {
+    vec3 cornerFirst,cornerSecond;
+    sampleRoomBounce(roomGrid(vec3(0.03, point.y, 0.23)),vec3(0.0,0.0,1.0),cornerFirst,cornerSecond);
+    float wrap = leftWallWrap(point.z), facing = n.x*n.x;
+    first.x = mix(first.x,cornerFirst.x*wrap,facing);
+    second.x = mix(second.x,cornerSecond.x*wrap,facing);
+  }
+  first.x *= upperShield;
+  second.x *= upperShield;
   // The texture stores unit-reflectance irradiance, RGB = source groups.
   // Sum in linear space, before tone mapping and receiver BRDF evaluation.
   vec3 weightedSources = uBounceSources * uBounceSourceGain;
@@ -83,6 +108,17 @@ vec3 roomBounce(vec3 viewNormal) {
                                   e2*uBounceReflectance*uBounceReflectance);
 }
 `;
+
+// A light's mask belongs to the light's own contribution. Multiplying all
+// reflectedLight.directDiffuse after the loop would erase the lateral fill.
+const spotStart=THREE.ShaderChunk.lights_fragment_begin.indexOf("#if ( NUM_SPOT_LIGHTS > 0 )");
+const spotEnd=THREE.ShaderChunk.lights_fragment_begin.indexOf("#if ( NUM_DIR_LIGHTS > 0 )",spotStart);
+const spotSection=THREE.ShaderChunk.lights_fragment_begin.slice(spotStart,spotEnd);
+const directCall="RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
+if(spotStart<0||spotEnd<0||!spotSection.includes(directCall))throw new Error("El bloque de focos de Three.js cambió.");
+const painterLightsFragment=THREE.ShaderChunk.lights_fragment_begin.slice(0,spotStart)+spotSection.replace(directCall,
+  "directLight.color *= painterSpotWeight(spotLight.position,(uBounceWorldToRoom * vec4(vBounceWorld,1.0)).xyz);\n"+directCall
+)+THREE.ShaderChunk.lights_fragment_begin.slice(spotEnd);
 
 export class BounceStudy {
   constructor(state, neutralMaterial) {
@@ -111,7 +147,7 @@ export class BounceStudy {
     const material=this.neutralMaterial.clone();
     material.name="Atelier · luz confinada · "+receiver;
     const uniforms={...this.uniforms,uDirectReceiver:{value:DIRECT_RECEIVERS[receiver]??0}};
-    material.customProgramCacheKey=()=> "atelier-bounce-confined-v1-"+receiver;
+    material.customProgramCacheKey=()=> "atelier-bounce-confined-v2-"+receiver;
     material.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,uniforms);
       shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 vBounceWorld;");
@@ -122,12 +158,9 @@ export class BounceStudy {
         "#ifdef USE_INSTANCING","bounceWorld = instanceMatrix * bounceWorld;","#endif",
         "vBounceWorld = (modelMatrix * bounceWorld).xyz;"
       ].join("\n"));
-      shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\n"+declarations+DIRECT_MASK_GLSL);
-      // Only upper-storey emitters are rendered as real lights. Mask their
-      // diffuse AND specular direct terms; indirect transport is untouched.
+      shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\n"+declarations);
+      shader.fragmentShader=shader.fragmentShader.replace("#include <lights_fragment_begin>",painterLightsFragment);
       shader.fragmentShader=shader.fragmentShader.replace("#include <lights_fragment_end>",
-        "float upperMask = confinedUpperLight((uBounceWorldToRoom * vec4(vBounceWorld,1.0)).xyz);\n"+
-        "reflectedLight.directDiffuse *= upperMask;\nreflectedLight.directSpecular *= upperMask;\n"+
         "#if defined( RE_IndirectDiffuse )\n irradiance += roomBounce(geometryNormal);\n#endif\n#include <lights_fragment_end>");
     };
     this.materials.set(receiver,material);
