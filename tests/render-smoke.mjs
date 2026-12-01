@@ -260,6 +260,32 @@ try {
  assert.ok(leftFloor<3,'The lateral modeling light must not reintroduce direct floor stripes.');
  await page.locator('#close-panel').click();
  await page.screenshot({path:'artifacts/lateral-modeling.png'});
+ // A painterly continuation of the principal bounce casts a soft silhouette
+ // without introducing any direct floor irradiance.
+ await openPanel('lights');
+ await freshFrame(()=>setSurfaces({upper:1,left:0,right:0,bounce:.35}));
+ await page.locator('#close-panel').click();
+ await delay(250);
+ const shadowPoint=[3.82,0,4.68];
+ const withCaster=await worldPixel('atelier3d:bounce-study:v1',shadowPoint);
+ await openPanel('figures');
+ await freshFrame(()=>page.locator('[data-path="models.1.visible"]').evaluate(el=>{
+   el.checked=false;el.dispatchEvent(new Event('change',{bubbles:true}));
+ }));
+ await page.locator('#close-panel').click();await delay(250);
+ const withoutCaster=await worldPixel('atelier3d:bounce-study:v1',shadowPoint);
+ console.log('Floor at projected figure shadow:',{withCaster,withoutCaster});
+ assert.ok(withoutCaster>withCaster+2,'A hidden lower-room figure stops attenuating the upper bounce on the floor.');
+ await openPanel('camera');
+ await page.locator('[data-action="picture-save"]').click();
+ await page.waitForFunction(()=>!!JSON.parse(localStorage.getItem('atelier3d:bounce-study:v1'))?.pictureView);
+ const savedView=await page.evaluate(()=>JSON.parse(localStorage.getItem('atelier3d:bounce-study:v1')).pictureView);
+ await page.locator('[data-action="initial-camera"]').click();
+ await page.locator('[data-action="picture-view"]').click();
+ await page.waitForFunction(()=>JSON.parse(localStorage.getItem('atelier3d:bounce-study:v1'))?.camera.locked);
+ const recalled=await page.evaluate(()=>JSON.parse(localStorage.getItem('atelier3d:bounce-study:v1')));
+ assert.equal(recalled.frame.ratio,savedView.ratio);
+ assert.ok(recalled.camera.position.every((v,i)=>Math.abs(v-savedView.camera.position[i])<.00001));
  assert.deepEqual(errors,[],'The scene must compile its shaders and run without browser errors');
  console.log('WebGL render checks passed, including distinct plane values and a responsive painterly control.');
 } catch(error) { console.error('Browser diagnostics:',errors.map(message=>message.slice(0,1800))); throw error; } finally {await browser?.close();if(process.platform==='win32'){server.kill('SIGTERM');server.stdout.destroy();server.stderr.destroy();}else{try{process.kill(-server.pid,'SIGTERM');}catch(error){if(error.code!=='ESRCH')throw error;}}}

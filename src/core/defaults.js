@@ -13,6 +13,25 @@ export const RATIOS = {
   "2:3": 2 / 3,
   "16:9": 16 / 9,
 };
+export function picturePreset() {
+  return {
+    camera: {
+      projection: "perspective", position: [4.2, 1.85, 10.5],
+      target: [4.1, 2.1, 0.9], up: [0,1,0], fov: 43,
+      orthoSize: 8, zoom: 1, locked: true,
+    },
+    ratio: "3:2",
+  };
+}
+export const frameRatio = ratio => typeof ratio === "number" ? ratio : RATIOS[ratio];
+export function capturePictureView(camera, ratio, aspect) {
+  return {camera: {...structuredClone(camera), locked: true}, ratio: ratio === "free" ? aspect : ratio};
+}
+export function recallPictureView(project) {
+  const view = structuredClone(project.pictureView ?? picturePreset());
+  project.camera = {...view.camera, locked: true};
+  project.frame.ratio = view.ratio;
+}
 export function defaultProject() {
   return {
     format: APP_FORMAT,
@@ -29,6 +48,7 @@ export function defaultProject() {
       locked: false,
     },
     frame: { ratio: "free", thirds: false },
+    pictureView: null,
     appearance: {
       exposure: 1.35,
       ambient: 0.12,

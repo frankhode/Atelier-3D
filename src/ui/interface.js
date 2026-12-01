@@ -68,6 +68,9 @@ export class Interface {
     document.getElementById("import-model").onclick = () => {
       this.setMenu(false); actions.importModel();
     };
+    document.getElementById("picture-view").onclick = () => {
+      this.setMenu(false); actions.action("picture-view");
+    };
     document.getElementById("camera-lock").onclick = () => {
       this.setMenu(false);
       actions.lock();
@@ -581,7 +584,7 @@ export class Interface {
 
   camera() {
     const c = this.state.camera;
-    return `${this.toggle("camera.locked", "Bloquear cámara")}<p class="hint">El candado conserva la posición, el objetivo y la óptica de la cámara.</p><fieldset ${c.locked ? "disabled" : ""}><div class="segmented"><button data-action="projection" data-value="perspective" class="${c.projection === "perspective" ? "active" : ""}">Perspectiva</button><button data-action="projection" data-value="orthographic" class="${c.projection === "orthographic" ? "active" : ""}">Ortogonal</button></div><h3 class="section-title">Vistas ortogonales</h3><div class="preset-grid">${[
+    return `<h3 class="section-title">Vista del cuadro</h3><button class="button full" data-action="picture-view">${icon("frame")}Recuperar vista fija</button><button class="button full" data-action="picture-save">${icon("camera")}Guardar encuadre actual</button><p class="hint">${this.state.pictureView ? "Encuadre personalizado guardado." : "Encuadre frontal de referencia."} Conserva la cámara y la proporción sin cambiar las figuras ni las luces.</p>${this.toggle("camera.locked", "Bloquear cámara")}<p class="hint">El candado conserva la posición, el objetivo y la óptica de la cámara.</p><fieldset ${c.locked ? "disabled" : ""}><div class="segmented"><button data-action="projection" data-value="perspective" class="${c.projection === "perspective" ? "active" : ""}">Perspectiva</button><button data-action="projection" data-value="orthographic" class="${c.projection === "orthographic" ? "active" : ""}">Ortogonal</button></div><h3 class="section-title">Vistas ortogonales</h3><div class="preset-grid">${[
       ["front", "Frente"],
       ["back", "Dorso"],
       ["left", "Izquierda"],
@@ -665,7 +668,7 @@ export class Interface {
         this.pictRange('surfaces.'+key,labels[key],0,2,.01) + '</div>').join('') +
       '<div class="surface-control bounce-control" title="0% · sin rebotes de la sala; 100% · dos rebotes difusos">' +
         this.pictRange('surfaces.bounce','Rebotes',0,2,.01) + '</div>' +
-      '<p class="hint surface-note">Principal: fondo y escalera. Laterales: modelado. Rebotes: sala.'+(hint? " "+hint:"")+'</p>' +
+      '<p class="hint surface-note">Principal: fondo y escalera. Laterales: modelado. Rebotes: sala y sombras suaves.'+(hint? " "+hint:"")+'</p>' +
       '<button class="button surface-reset" data-action="surface-reset" title="Restablecer intensidades">'+icon("reset")+'Restablecer</button></div>';
   }
   pictRange(path,label,min=0,max=1,step=.01,suffix='%',scale=100) {
@@ -702,7 +705,7 @@ export class Interface {
       )
       .join(
         "",
-      )}</div>${this.toggle("frame.thirds", "Guía de tercios")}<p class="hint">4:5 corresponde a un estudio vertical de 40 × 50 cm. El encuadre se conserva al exportar la imagen.</p></div><div class="section"><h3 class="section-title">Apariencia</h3><label class="field"><span class="field-label">Material neutro</span><select aria-label="Valor del material neutro" data-path="appearance.material">${[
+      )}</div>${typeof this.state.frame.ratio==="number"?'<p class="hint">Proporción personalizada · vista del cuadro ('+this.state.frame.ratio.toFixed(3)+':1).</p>':""}${this.toggle("frame.thirds", "Guía de tercios")}<p class="hint">4:5 corresponde a un estudio vertical de 40 × 50 cm. El encuadre se conserva al exportar la imagen.</p></div><div class="section"><h3 class="section-title">Apariencia</h3><label class="field"><span class="field-label">Material neutro</span><select aria-label="Valor del material neutro" data-path="appearance.material">${[
       ["#d8d8d8", "Gris claro"],
       ["#c5c5c5", "Gris medio"],
       ["#888888", "Gris oscuro"],

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FloorShadowStudy, FLOOR_WIDTH, FLOOR_DEPTH } from "./floor-shadow-study.js";
 import { DIRECT_LIGHT_VERSION, DIRECT_RECEIVERS, DIRECT_MASK_GLSL, UPPER_BOUNCE_GAIN } from "../core/light-confinement.js";
 import { SURFACE_PANELS, SURFACE_SPOT_ANGLE, SURFACE_SPOT_PENUMBRA } from "./surface-lighting.js";
 
@@ -42,6 +43,7 @@ uniform vec3 uBounceSources;
 uniform vec3 uBounceSourceGain;
 uniform vec3 uBounceReflectance;
 uniform float uBounceStrength;
+uniform sampler2D uFloorShadow;
 
 ${DIRECT_MASK_GLSL}
 
@@ -97,6 +99,15 @@ vec3 roomBounce(vec3 viewNormal) {
     first.x = mix(first.x,cornerFirst.x*wrap,facing);
     second.x = mix(second.x,cornerSecond.x*wrap,facing);
   }
+  // A soft, projected silhouette attenuates only the upper-source bounce
+  // on floor-level horizontal surfaces. It cannot introduce direct light,
+  // darken the back wall or change the independent lateral source channels.
+  vec2 shadowUV = point.xz / vec2(${FLOOR_WIDTH}, ${FLOOR_DEPTH});
+  float floorCue = 1.0-smoothstep(0.025,0.12,abs(point.y));
+  if(floorCue>0.0 && n.y>0.45 && all(greaterThanEqual(shadowUV,vec2(0.0))) && all(lessThanEqual(shadowUV,vec2(1.0)))){
+    float silhouette = texture2D(uFloorShadow,shadowUV).r;
+    upperShield *= 1.0 - 0.37 * silhouette * floorCue * smoothstep(0.45,0.85,n.y);
+  }
   first.x *= upperShield;
   second.x *= upperShield;
   // The texture stores unit-reflectance irradiance, RGB = source groups.
@@ -127,8 +138,10 @@ export class BounceStudy {
     this.error=null;
     this.neutralMaterial=neutralMaterial;
     this.materials=new Map();
+    this.floorShadows=new FloorShadowStudy();
     this.uniforms={
       uBounceField:{value:null},
+      uFloorShadow:{value:this.floorShadows.texture},
       uBounceWorldToRoom:{value:new THREE.Matrix4()},
       uBounceMin:{value:new THREE.Vector3()},
       uBounceMax:{value:new THREE.Vector3()},
@@ -147,7 +160,7 @@ export class BounceStudy {
     const material=this.neutralMaterial.clone();
     material.name="Atelier · luz confinada · "+receiver;
     const uniforms={...this.uniforms,uDirectReceiver:{value:DIRECT_RECEIVERS[receiver]??0}};
-    material.customProgramCacheKey=()=> "atelier-bounce-confined-v2-"+receiver;
+    material.customProgramCacheKey=()=> "atelier-bounce-confined-v3-"+receiver;
     material.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,uniforms);
       shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 vBounceWorld;");
@@ -206,6 +219,7 @@ export class BounceStudy {
     }else u.uBounceWorldToRoom.value.identity();
   }
   dispose() {
+    this.floorShadows.dispose();
     this.uniforms.uBounceField.value?.dispose();
     for(const material of this.materials.values())material.dispose();
     this.materials.clear();

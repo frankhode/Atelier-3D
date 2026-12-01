@@ -105,3 +105,24 @@ test("unavailable and corrupt browser storage are recoverable", () => {
   assert.ok(data.has(STORAGE_KEY));
   assert.deepEqual(readLocal(store).project, defaultProject());
 });
+
+test("fixed picture view preserves composition and exact saved free-frame ratio", async () => {
+  const {capturePictureView,recallPictureView,picturePreset}=await import("../src/core/defaults.js");
+  const p=defaultProject();
+  delete p.pictureView;
+  assert.equal(validateProject(p).pictureView,null,"older local scenes remain compatible");
+  const original=structuredClone(p.models);
+  recallPictureView(p);
+  assert.deepEqual(p.camera,picturePreset().camera);
+  assert.equal(p.frame.ratio,"3:2");
+  p.camera.position=[3.8,1.7,10];p.camera.locked=false;
+  const savedCamera=structuredClone(p.camera);
+  p.pictureView=capturePictureView(p.camera,"free",1.537);
+  p.camera.position[0]=9;
+  const q=validateProject(JSON.parse(serializeProject(p)));
+  recallPictureView(q);
+  assert.deepEqual(q.camera,{...savedCamera,locked:true});
+  assert.equal(q.frame.ratio,1.537);
+  assert.deepEqual(q.models,original);
+  assert.throws(()=>validateProject({...q,pictureView:{...q.pictureView,ratio:0}}));
+});

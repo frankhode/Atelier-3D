@@ -199,6 +199,10 @@ export class ModelManager {
       object.mesh.material = this.state.pictorial?.enabled ? this.study.materialFor(object.mesh.userData.pictorialZone || "other") : useSurfaces ? this.bounceStudy.materialFor(object.mesh.userData.directReceiver || "indirect") : this.material;
     }
   }
+  updateFloorShadows() {
+    if (this.bounceStudy.ready && this.state.surfaces?.enabled)
+      this.bounceStudy.floorShadows.update(this.entries,this.bounceStudy.uniforms.uBounceWorldToRoom.value);
+  }
   remove(id) {
     const entry = this.entries.get(id);
     if (entry) {

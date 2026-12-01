@@ -32,21 +32,13 @@ function color(v) {
   if (typeof v !== "string" || !/^#[a-f0-9]{6}$/i.test(v)) fail("color");
   return v;
 }
-// Reconstruct the known schema. Unknown properties are never applied to Three.js objects.
-export function validateProject(input) {
-  if (!input || input.format !== APP_FORMAT || input.version !== SCHEMA_VERSION)
-    fail("formato o versión no compatible");
-  const { camera: c, frame: f, appearance: a } = input;
-  if (
-    !c ||
-    !f ||
-    !a ||
-    !Array.isArray(input.lights) ||
-    input.lights.length !== 3 ||
-    !Array.isArray(input.models) ||
-    input.models.length > 100
-  )
-    fail("estructura");
+function validateRatio(ratio) {
+  if (typeof ratio === "number") return number(ratio, .1, 10, "proporción");
+  if(!Object.hasOwn(RATIOS,ratio))fail("proporción");
+  return ratio;
+}
+function validateCamera(c) {
+  if(!c)fail("cámara");
   if (!["perspective", "orthographic"].includes(c.projection))
     fail("proyección");
   const position = vector(c.position, "posición de cámara"),
@@ -64,16 +56,7 @@ export function validateProject(input) {
     Math.hypot(...cross) < 0.0001
   )
     fail("cámara degenerada");
-  if (!Object.hasOwn(RATIOS, f.ratio)) fail("proporción");
-  if (!["balanced", "high"].includes(a.quality)) fail("calidad");
-  const pictorial = validatePictorial(input.pictorial), surfaces = validateSurfaces(input.surfaces);
-  if (pictorial.enabled && surfaces.enabled) fail("modos de iluminación simultáneos");
-  const ids = new Set();
   return {
-    format: APP_FORMAT,
-    version: SCHEMA_VERSION,
-    title: text(input.title, "título", 100),
-    camera: {
       projection: c.projection,
       position,
       target,
@@ -82,8 +65,40 @@ export function validateProject(input) {
       orthoSize: number(c.orthoSize, 0.01, 100000, "escala ortogonal"),
       zoom: number(c.zoom, 0.01, 1000, "zoom"),
       locked: bool(c.locked, "bloqueo"),
-    },
-    frame: { ratio: f.ratio, thirds: bool(f.thirds, "tercios") },
+    };
+}
+// Reconstruct the known schema. Unknown properties are never applied to Three.js objects.
+export function validateProject(input) {
+  if (!input || input.format !== APP_FORMAT || input.version !== SCHEMA_VERSION)
+    fail("formato o versión no compatible");
+  const { camera: c, frame: f, appearance: a } = input;
+  if (
+    !c ||
+    !f ||
+    !a ||
+    !Array.isArray(input.lights) ||
+    input.lights.length !== 3 ||
+    !Array.isArray(input.models) ||
+    input.models.length > 100
+  )
+    fail("estructura");
+  const camera=validateCamera(c);
+  const ratio=validateRatio(f.ratio);
+  const pictureView=input.pictureView==null ? null : {
+    camera: {...validateCamera(input.pictureView.camera),locked:true},
+    ratio: validateRatio(input.pictureView.ratio),
+  };
+  if (!["balanced", "high"].includes(a.quality)) fail("calidad");
+  const pictorial = validatePictorial(input.pictorial), surfaces = validateSurfaces(input.surfaces);
+  if (pictorial.enabled && surfaces.enabled) fail("modos de iluminación simultáneos");
+  const ids = new Set();
+  return {
+    format: APP_FORMAT,
+    version: SCHEMA_VERSION,
+    title: text(input.title, "título", 100),
+    camera,
+    frame: { ratio, thirds: bool(f.thirds, "tercios") },
+    pictureView,
     appearance: {
       exposure: number(a.exposure, 0.1, 4, "exposición"),
       ambient: number(a.ambient, 0, 2, "ambiente"),

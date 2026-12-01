@@ -1,7 +1,7 @@
 import { defaultSurfaces, surfaceDemoProject, bounceDemoProject } from "./core/surfaces.js";
 import { defaultPictorial, pictorialDemoProject } from "./core/pictorial.js";
 import "./ui/styles.css";
-import { defaultProject, MAX_PROJECT_BYTES } from "./core/defaults.js";
+import { defaultProject, MAX_PROJECT_BYTES, capturePictureView, recallPictureView } from "./core/defaults.js";
 import { validateProject, serializeProject } from "./core/project.js";
 import { readLocal, saveLocal, downloadFile, STORAGE_KEY } from "./core/storage.js";
 import { Viewport } from "./scene/renderer.js";
@@ -49,7 +49,7 @@ async function boot() {
   let placing = null, placementGesture = null;
   viewport.onResize = (aspect) => {rig.resize(aspect);editor.resize(aspect);};
   viewport.onRender = () => {
-    if(editor.active)editor.render();else viewport.render(rig.camera);
+    if(editor.active)editor.render();else {models.updateFloorShadows();viewport.render(rig.camera);}
     updateTargetMarker();
   };
   const aimer = new LightAimer(viewport.renderer.domElement, rig, models, {
@@ -474,6 +474,16 @@ async function boot() {
       } else if (name === "fit-model") {
         rig.fit(models.bounds(id));
         ui.open(null);
+      } else if (name === "picture-save") {
+        rig.capture();
+        state.pictureView = capturePictureView(state.camera, state.frame.ratio, rig.aspect);
+        validateProject(state);
+        save(); ui.refresh(); ui.notify("Vista del cuadro guardada. Podés recuperarla desde el menú.");
+      } else if (name === "picture-view") {
+        finishPlacement(false); closePose(); aimer.cancel(); hideTargetMarker();
+        recallPictureView(state);
+        rig.restore(); ui.open(null); viewport.resize(); changed();
+        ui.notify("Vista del cuadro · cámara bloqueada. Desbloqueala para explorar.");
       } else if (name === "initial-camera") {
         initialCamera();
         ui.refresh();
@@ -598,6 +608,7 @@ async function boot() {
         )
           await withBusy(() => replaceProject(newProject()));
       } else if (name === "png") {
+        models.updateFloorShadows();
         viewport.render(rig.camera);
         viewport.renderer.domElement.toBlob((blob) => {
           if (blob) {

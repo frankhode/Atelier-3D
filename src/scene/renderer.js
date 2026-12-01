@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { RATIOS } from "../core/defaults.js";
+import { frameRatio } from "../core/defaults.js";
 export function fitFrame(width, height, ratio) {
   if (!ratio) return { width, height };
   if (width / height > ratio) return { width: height * ratio, height };
@@ -42,7 +42,7 @@ export class Viewport {
     const frame = fitFrame(
       bounds.width,
       bounds.height,
-      this.freeFrame ? null : RATIOS[this.state.frame.ratio],
+      this.freeFrame ? null : frameRatio(this.state.frame.ratio),
     );
     this.width = Math.max(1, Math.round(frame.width));
     this.height = Math.max(1, Math.round(frame.height));
