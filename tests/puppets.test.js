@@ -6,7 +6,7 @@ import {JOINTS, PRESETS, newPuppet, copyPose, PUPPET_HEIGHT, neutralPose, ANATOM
 import {defaultProject} from "../src/core/defaults.js";
 import {validateProject,serializeProject} from "../src/core/project.js";
 import {ModelManager} from "../src/scene/models.js";
-import {buildPuppet,applyPuppetPose,figureBase,figureContact,nearestSupport,placeFigure,snapFigure,pickSupport} from "../src/scene/puppets.js";
+import {buildPuppet,applyPuppetPose,aimPalmPose,figureBase,figureContact,nearestSupport,placeFigure,snapFigure,pickSupport} from "../src/scene/puppets.js";
 import {saveLocal,readLocal} from "../src/core/storage.js";
 const obj=await readFile(new URL("../public/models/sala-v04.obj",import.meta.url),"utf8");
 
@@ -195,7 +195,7 @@ test("the pinch gesture brings both articulated fingertips together on either ha
  }
 });
 
-test("anatomical hands face forward with lateral thumbs and medial little fingers",async()=>{
+test("palmar axes retain lateral thumbs and medial little fingers",async()=>{
  const {DETAILED_RIG,handPreset}=await import("../src/core/puppets.js");
  for(const gesture of ["open","relaxed"]){
    let pose=neutralPose(DETAILED_RIG);
@@ -213,5 +213,56 @@ test("anatomical hands face forward with lateral thumbs and medial little finger
      const ankle=p.joints.get(side+"Ankle"),hallux=ankle.worldToLocal(p.joints.get(side+"BigToe").getWorldPosition(new THREE.Vector3()));
      assert.ok(sign*hallux.x<0,"the big toe stays medial");
    }
+ }
+});
+
+test("detailed neutral forearms have palms towards the thighs and thumbs forwards",async()=>{
+ const {DETAILED_RIG}=await import("../src/core/puppets.js");
+ const pose=neutralPose(DETAILED_RIG),p=buildPuppet(pose,undefined,undefined,DETAILED_RIG);
+ for(const [s,sign] of [["l",1],["r",-1]]){
+   const wrist=p.joints.get(s+"Wrist");
+   const q=wrist.getWorldQuaternion(new THREE.Quaternion());
+   const normal=new THREE.Vector3(0,0,1).applyQuaternion(q);
+   const thumb=new THREE.Vector3(sign,0,0).applyQuaternion(q);
+   assert.ok(normal.dot(new THREE.Vector3(-sign,0,0))>.999,"palm toward thigh");
+   assert.ok(thumb.z>.999,"thumb points forward");
+   const elbow=p.joints.get(s+"Elbow");
+   const location=wrist.getWorldPosition(new THREE.Vector3());
+   for(const [value,expected] of [[-90,new THREE.Vector3(0,0,-1)],[90,new THREE.Vector3(0,0,1)]]){
+     const turned=setJointControl(pose,s+"Elbow",1,value,DETAILED_RIG);
+     applyPuppetPose(p,turned);
+     const v=new THREE.Vector3(0,0,1).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion()));
+     assert.ok(v.dot(expected)>.999);
+     assert.ok(location.distanceTo(wrist.getWorldPosition(new THREE.Vector3()))<1e-8);
+   }
+   applyPuppetPose(p,pose);
+ }
+});
+test("palm-down and palm-up aiming correct the screenshot's maximally twisted straight arm without moving it",async()=>{
+ const {DETAILED_RIG}=await import("../src/core/puppets.js");
+ for(const s of ["l","r"]){
+   let pose=neutralPose(DETAILED_RIG);
+   for(const [axis,value] of [[0,90],[1,85],[2,15]])pose=setJointControl(pose,s+"Shoulder",axis,value,DETAILED_RIG);
+   const p=buildPuppet(pose,undefined,undefined,DETAILED_RIG);
+   const wrist=p.joints.get(s+"Wrist"),elbow=p.joints.get(s+"Elbow");
+   const position=wrist.getWorldPosition(new THREE.Vector3()),elbowPosition=elbow.getWorldPosition(new THREE.Vector3());
+   for(const [mode,sign] of [["down",-1],["up",1]]){
+     const result=aimPalmPose(p,pose,s,mode);applyPuppetPose(p,result.pose);
+     const normal=new THREE.Vector3(0,0,1).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion()));
+     assert.ok(normal.y*sign>.99,"palm actually faces "+mode);
+     assert.ok(position.distanceTo(wrist.getWorldPosition(new THREE.Vector3()))<1e-8);
+     assert.ok(elbowPosition.distanceTo(elbow.getWorldPosition(new THREE.Vector3()))<1e-8);
+     assert.equal(result.pose[s+"Shoulder"][0],pose[s+"Shoulder"][0]);
+     assert.equal(result.pose[s+"Shoulder"][2],pose[s+"Shoulder"][2]);
+     assert.deepEqual(result.pose[mode==="up"?s+"Index1":s+"Thumb1"],pose[mode==="up"?s+"Index1":s+"Thumb1"]);
+     assert.deepEqual(constrainPose(result.pose,DETAILED_RIG),result.pose);
+     pose=result.pose;
+   }
+   // A bent elbow is never repositioned by shoulder compensation.
+   pose=setJointControl(pose,s+"Elbow",0,65,DETAILED_RIG);applyPuppetPose(p,pose);
+   const bent=wrist.getWorldPosition(new THREE.Vector3()),down=aimPalmPose(p,pose,s,"down");
+   assert.deepEqual(down.pose[s+"Shoulder"],pose[s+"Shoulder"]);
+   applyPuppetPose(p,down.pose);
+   assert.ok(bent.distanceTo(wrist.getWorldPosition(new THREE.Vector3()))<1e-8);
  }
 });

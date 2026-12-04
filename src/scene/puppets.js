@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PUPPET_HEIGHT, jointRotationOrder, DETAILED_RIG } from "../core/puppets.js";
+import { PUPPET_HEIGHT, jointRotationOrder, DETAILED_RIG, setJointControl } from "../core/puppets.js";
 
 // Elliptical cross sections with varying depths produce an anatomical mass
 // (calf, ribcage, pelvis…) rather than a scaled primitive. It is still an
@@ -142,7 +142,11 @@ export function buildPuppet(pose, material = new THREE.MeshStandardMaterial({col
     if(detail)sculpt(elbow,"Antebrazo",[[-.246,.022,.019],[-.195,.027,.023],[-.128,.035,.029,.002],[-.054,.042,.038,.006],[-.017,.028,.025]]);
     else shape(elbow,"Antebrazo",[0,-.125,0],[.035,.079,.034],segment);
     const wrist=joint(elbow,s+"Wrist",[0,-.255,0],detail ? .018 : .026);
-    if(detail)hand(wrist,s,side);
+    // The hand is constructed in a palmar frame (+Z); its neutral anatomical
+    // frame is a relaxed, half-pronated forearm: palms toward the thighs and
+    // thumbs forward. Apply this roll before the editable wrist flexion so
+    // those controls remain in the palm's own frame.
+    if(detail){wrist.userData.neutralRoll=-side*Math.PI/2;hand(wrist,s,side);}
     else shape(wrist,"Mano",[0,-.075,.005],[.039,.082,.024]);
     const hip=joint(pelvis,s+"Hip",[side*.086,-.045,0],.057);
     if(detail)sculpt(hip,"Muslo",[[-.379,.040,.038],[-.321,.052,.051,.001],[-.238,.066,.064,.005],[-.132,.079,.071,.004],[-.044,.073,.070,-.004],[.027,.046,.045,-.010]]);
@@ -170,9 +174,63 @@ export function applyPuppetPose(puppet,pose,rotation){
     const [x,y,z]=pose[id].map(THREE.MathUtils.degToRad);
     const sign=j.userData.mirrorFingerAxes?-1:1;
     j.rotation.set(x,sign*y,sign*z,j.rotation.order);
+    if(j.userData.neutralRoll!==undefined)
+      j.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),j.userData.neutralRoll));
   }
   if(rotation&&puppet.attitude)puppet.attitude.rotation.set(...rotation.map(THREE.MathUtils.degToRad));
   puppet.root?.updateMatrixWorld(true);
+}
+// Orient a palm by turning only its forearm about the longitudinal axis.
+// Choose the best reachable world-space normal without moving the wrist;
+// when the elbow is straight, axial shoulder twist may also be compensated.
+export function aimPalmPose(puppet,pose,side,orientation){
+  if(!["l","r"].includes(side))return {pose,alignment:null};
+  const id=side+"Elbow",sign=side==="l"?1:-1;
+  if(orientation==="neutral")return {pose:setJointControl(pose,id,1,0,DETAILED_RIG),alignment:null};
+  if(!["up","down"].includes(orientation))return {pose,alignment:null};
+  const elbow=puppet.joints.get(id),wrist=puppet.joints.get(side+"Wrist");
+  const axis=new THREE.Vector3(0,1,0).applyQuaternion(elbow.getWorldQuaternion(new THREE.Quaternion()));
+  const normal=new THREE.Vector3(0,0,1).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion()));
+  const desired=new THREE.Vector3(0,orientation==="up"?1:-1,0),current=pose[id][1];
+  // A vertical forearm cannot point its palm directly up or down. In that
+  // case use the conventional anatomical supination/pronation end position.
+  if(Math.abs(axis.dot(desired))>.985){
+    const value=orientation==="up"?90:-90;
+    const alignment=normal.clone().applyAxisAngle(axis,THREE.MathUtils.degToRad(value*sign-current)).dot(desired);
+    return {pose:setJointControl(pose,id,1,value,DETAILED_RIG),alignment};
+  }
+  const rotated=new THREE.Vector3(),scoreAt=delta=>rotated.copy(normal).applyAxisAngle(axis,THREE.MathUtils.degToRad(delta)).dot(desired);
+  let angle=current,best=-Infinity;
+  for(let candidate=-90;candidate<=90;candidate++){
+    const score=scoreAt(candidate-current);
+    if(score>best+1e-9||(Math.abs(score-best)<1e-9&&Math.abs(candidate-current)<Math.abs(angle-current))){
+      best=score;angle=candidate;
+    }
+  }
+  let result=setJointControl(pose,id,1,angle*sign,DETAILED_RIG),shoulderAdjusted=false;
+  // An already maximally twisted shoulder can make a desired palm direction
+  // unreachable using the forearm alone. When the elbow is fully straight,
+  // shoulder twist shares exactly the same axis and cannot move either pivot.
+  // Distribute only the needed extra twist; a bent arm is never repositioned.
+  if(best<.95&&Math.abs(pose[id][0])<1e-6){
+    const shoulderId=side+"Shoulder",oldShoulder=pose[shoulderId][1];
+    let chosenShoulder=oldShoulder,chosenElbow=angle,cost=Infinity,improved=best;
+    for(let total=-175;total<=175;total++){
+      const shoulder=THREE.MathUtils.clamp(oldShoulder,Math.max(-85,total-90),Math.min(85,total+90));
+      const forearm=total-shoulder;
+      const score=scoreAt(total-oldShoulder-current);
+      const movement=Math.abs(shoulder-oldShoulder)*4+Math.abs(forearm-current);
+      if(score>improved+1e-9||(Math.abs(score-improved)<1e-9&&movement<cost)){
+        improved=score;cost=movement;chosenShoulder=shoulder;chosenElbow=forearm;
+      }
+    }
+    if(improved>best+.03){
+      result=setJointControl(pose,shoulderId,1,chosenShoulder*sign,DETAILED_RIG);
+      result=setJointControl(result,id,1,chosenElbow*sign,DETAILED_RIG);
+      best=improved;shoulderAdjusted=chosenShoulder!==oldShoulder;
+    }
+  }
+  return {pose:result,alignment:best,shoulderAdjusted};
 }
 export function applyFigureTransform(root,transform){
   root.position.fromArray(transform.position);

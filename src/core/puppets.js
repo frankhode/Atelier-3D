@@ -39,7 +39,7 @@ export const neutralPose = (rig = ANATOMICAL_RIG) => Object.fromEntries(jointsFo
 // model. Each control has an anatomical name and friendly positive direction.
 // The sign converts the UI value into the local Euler rotation of the rig.
 const control=(axis,label,min,max,sign=1)=>({axis,label,min,max,sign});
-export function jointControls(id){
+export function jointControls(id,rig=ANATOMICAL_RIG){
   const side=id.startsWith("l")?1:-1;
   if(id.endsWith("Clavicle"))return [
     control(2,"Elevar / descender hombro",-12,25,side),
@@ -57,7 +57,10 @@ export function jointControls(id){
     return [control(0,part==="2"?"Flexión media":"Flexión distal",0,part==="2"?110:80,-1)];
   }
   if(id.endsWith("Knee"))return [control(0,"Flexión de rodilla",0,145)];
-  if(id.endsWith("Elbow"))return [control(0,"Flexión de codo",0,150,-1),control(1,"Giro del antebrazo",-80,80,side)];
+  if(id.endsWith("Elbow"))return [
+    control(0,"Flexión de codo",0,150,-1),
+    rig===DETAILED_RIG?control(1,"Giro de la palma · pronar (−) / supinar (+)",-90,90,side):control(1,"Giro del antebrazo",-80,80,side)
+  ];
   if(id.endsWith("Shoulder"))return [
     control(0,"Brazo adelante / atrás",-45,165,-1),
     control(2,"Separar brazo / acercar",-30,145,side),
@@ -92,14 +95,14 @@ const clamp = (n,min,max)=>Math.max(min,Math.min(max,n));
 export function constrainPose(pose,rig=ANATOMICAL_RIG){
   const v=copyPose(pose,rig), constrained=neutralPose(rig);
   for(const [id] of jointsForRig(rig)){
-    for(const c of jointControls(id)){
+    for(const c of jointControls(id,rig)){
       constrained[id][c.axis]=clamp(v[id][c.axis]*c.sign,c.min,c.max)*c.sign || 0;
     }
   }
   return constrained;
 }
 export function setJointControl(pose,id,axis,value,rig=ANATOMICAL_RIG){
-  const v=constrainPose(pose,rig), c=jointControls(id).find(c=>c.axis===axis);
+  const v=constrainPose(pose,rig), c=jointControls(id,rig).find(c=>c.axis===axis);
   if(c&&Number.isFinite(value))v[id][axis]=clamp(value,c.min,c.max)*c.sign||0;
   return v;
 }

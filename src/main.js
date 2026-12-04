@@ -20,7 +20,7 @@ import { furnitureRecord } from "./scene/furniture.js";
 import { ModelManager, recordFromFile } from "./scene/models.js";
 import { jointsForRig, PRESETS, COMPOSITION_PRESETS, ANATOMICAL_RIG, DETAILED_RIG, adaptPose, handPreset, jointControls, setJointControl, PUPPET_HEIGHT, newPuppet, copyPose } from "./core/puppets.js";
 import { PoseEditor } from "./scene/pose-editor.js";
-import { figureBase, nearestSupport, pickSupport, placeFigure, snapFigure } from "./scene/puppets.js";
+import { aimPalmPose, figureBase, nearestSupport, pickSupport, placeFigure, snapFigure } from "./scene/puppets.js";
 import { Vector2, Vector3 } from "three";
 import { Interface } from "./ui/interface.js";
 
@@ -359,6 +359,14 @@ async function boot() {
       if(field.startsWith("hand:")&&value&&editor.record.poseRig===DETAILED_RIG){
         editor.changePose(handPreset(editor.record.pose,field.slice(5),value));ui.refresh();return;
       }
+      if(field.startsWith("palm:")&&value&&editor.record.poseRig===DETAILED_RIG){
+        const side=field.slice(5),result=aimPalmPose(editor.preview,editor.record.pose,side,value);
+        editor.changePose(result.pose);
+        ui.refresh();
+        if(result.shoulderAdjusted)ui.notify("Compensé el giro axial del hombro sin cambiar la posición del brazo.");
+        else if(result.alignment!==null&&result.alignment<.65)ui.notify("El giro está limitado por la posición del antebrazo. Ajustá también su orientación si hace falta.");
+        return;
+      }
       if(field==="preset"&&value!==""){
         const preset=value.startsWith("saved:")?state.poses[Number(value.slice(6))]:value.startsWith("composition:")?COMPOSITION_PRESETS[Number(value.slice(12))]:PRESETS[Number(value)];
         if(preset){
@@ -417,7 +425,7 @@ async function boot() {
       }
       else if(name==="puppet-adjust" && editor.active){
         const [axis,delta]=String(value).split(":").map(Number);
-        const c=jointControls(editor.joint).find(c=>c.axis===axis);
+        const c=jointControls(editor.joint,editor.record.poseRig).find(c=>c.axis===axis);
         if(c&&Number.isFinite(delta)){
           editor.changePose(setJointControl(editor.record.pose,editor.joint,axis,editor.record.pose[editor.joint][axis]*c.sign+delta,editor.record.poseRig));
           ui.syncPoseControls();

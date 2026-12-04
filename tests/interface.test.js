@@ -449,6 +449,7 @@ test("detailed mannequin offers grouped phalanges, hand presets, closeups, and e
  f.ui.open("poseEditor");
  assert.equal(d.querySelectorAll('[data-pose-field="joint"] option').length,53);
  assert.equal(d.querySelectorAll('[data-pose-field^="hand:"]').length,2);
+ assert.equal(d.querySelectorAll('[data-pose-field^="palm:"]').length,2);
  assert.ok(d.querySelector('[data-action="puppet-view"][data-value="hand-l"]'));
  assert.ok(d.querySelector('[data-action="puppet-view"][data-value="foot-r"]'));
  assert.equal(d.querySelector('.pose-axes input[type=range]').max,"110");
