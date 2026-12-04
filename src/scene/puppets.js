@@ -64,19 +64,25 @@ export function buildPuppet(pose, material = new THREE.MeshStandardMaterial({col
     ]);
     // Thenar and hypothenar masses are broad and subtle, without separate
     // ornamental balls. The palm and phalanges share the same neutral surface.
-    shape(wrist,"Eminencia del pulgar",[-side*.021,-.034,.010],[.017,.035,.011]);
-    shape(wrist,"Borde de la palma",[side*.022,-.043,.007],[.016,.032,.010]);
+    // Palms face local +Z in anatomical neutral. The thumb is lateral
+    // (away from the body's midline), unlike the big toe which is medial.
+    shape(wrist,"Eminencia del pulgar",[side*.021,-.034,.010],[.017,.035,.011]);
+    shape(wrist,"Borde de la palma",[-side*.022,-.043,.007],[.016,.032,.010]);
     const phalanges=(parent,digit,lengths,radii)=>{
       let g=parent;
       for(let i=0;i<3;i++){
         const len=lengths[i],r=radii[i],id=s+digit+(i+1);
         const pivot=joint(g,id,i===0?[0,0,0]:[0,-lengths[i-1],0],r*.83);
+        // Preserve the stored gesture convention when reflecting the digit
+        // geometry: an X reflection reverses Euler rotations around Y and Z,
+        // but flexion around X still bends toward the palm.
+        pivot.userData.mirrorFingerAxes=true;
         shape(pivot,digit+" · falange "+(i+1),[0,-len/2,0],[r,len*.36,r*.82],phalanx);
         g=pivot;
       }
     };
-    const thumb=new THREE.Group();thumb.position.set(-side*.027,-.025,.008);
-    thumb.rotation.z=-side*.66;thumb.rotation.x=-.26;wrist.add(thumb);
+    const thumb=new THREE.Group();thumb.position.set(side*.027,-.025,.008);
+    thumb.rotation.z=side*.66;thumb.rotation.x=-.26;wrist.add(thumb);
     phalanges(thumb,"Thumb",[.028,.020,.021],[.013,.011,.010]);
     for(const [name,x,y,lens,radii] of [
       ["Index",-.025,-.079,[.034,.021,.017],[.010,.0085,.0075]],
@@ -84,7 +90,7 @@ export function buildPuppet(pose, material = new THREE.MeshStandardMaterial({col
       ["Ring",.012,-.080,[.036,.023,.018],[.0095,.008,.007]],
       ["Little",.029,-.070,[.027,.017,.015],[.0085,.007,.0065]],
     ]){
-      const base=new THREE.Group();base.position.set(side*x,y,.008);wrist.add(base);
+      const base=new THREE.Group();base.position.set(-side*x,y,.008);wrist.add(base);
       phalanges(base,name,lens,radii);
     }
   }
@@ -160,7 +166,11 @@ export function buildPuppet(pose, material = new THREE.MeshStandardMaterial({col
   return puppet;
 }
 export function applyPuppetPose(puppet,pose,rotation){
-  for(const [id,j] of puppet.joints)j.rotation.set(...pose[id].map(THREE.MathUtils.degToRad),j.rotation.order);
+  for(const [id,j] of puppet.joints){
+    const [x,y,z]=pose[id].map(THREE.MathUtils.degToRad);
+    const sign=j.userData.mirrorFingerAxes?-1:1;
+    j.rotation.set(x,sign*y,sign*z,j.rotation.order);
+  }
   if(rotation&&puppet.attitude)puppet.attitude.rotation.set(...rotation.map(THREE.MathUtils.degToRad));
   puppet.root?.updateMatrixWorld(true);
 }

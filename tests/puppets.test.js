@@ -194,3 +194,24 @@ test("the pinch gesture brings both articulated fingertips together on either ha
   assert.ok(tip("Index3",.017).distanceTo(tip("Thumb3",.021))<.012);
  }
 });
+
+test("anatomical hands face forward with lateral thumbs and medial little fingers",async()=>{
+ const {DETAILED_RIG,handPreset}=await import("../src/core/puppets.js");
+ for(const gesture of ["open","relaxed"]){
+   let pose=neutralPose(DETAILED_RIG);
+   for(const side of ["l","r"])pose=handPreset(pose,side,gesture);
+   const p=buildPuppet(pose,undefined,undefined,DETAILED_RIG);
+   for(const [side,sign] of [["l",1],["r",-1]]){
+     const wrist=p.joints.get(side+"Wrist");
+     const local=id=>wrist.worldToLocal(p.joints.get(side+id).getWorldPosition(new THREE.Vector3()));
+     const order=["Thumb1","Index1","Middle1","Ring1","Little1"].map(id=>sign*local(id).x);
+     assert.ok(order.every((x,i)=>i===0||x<order[i-1]),"thumb is lateral, little finger medial: "+side);
+     const thenar=wrist.children.find(o=>o.name==="Eminencia del pulgar");
+     assert.ok(sign*thenar.position.x>0&&thenar.position.z>0,"thumb pad is on the lateral palm");
+     const tip=id=>wrist.worldToLocal(p.joints.get(side+id).getWorldPosition(new THREE.Vector3()));
+     if(gesture==="relaxed")assert.ok(tip("Index3").z>tip("Index1").z,"curl remains toward the palm");
+     const ankle=p.joints.get(side+"Ankle"),hallux=ankle.worldToLocal(p.joints.get(side+"BigToe").getWorldPosition(new THREE.Vector3()));
+     assert.ok(sign*hallux.x<0,"the big toe stays medial");
+   }
+ }
+});
