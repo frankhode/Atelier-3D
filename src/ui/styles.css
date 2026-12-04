@@ -1590,3 +1590,9 @@ body.placing-figure #render-area canvas { cursor:crosshair; }
 .pose-adjust { display:flex; align-items:center; gap:8px; }
 .pose-adjust input[type=range] { flex:1; min-width:0; width:auto; margin:0; }
 .pose-adjust .button { width:36px; min-width:36px; padding:0; min-height:34px; font-size:18px; }
+/* Detailed pose tools remain compact: grouped articulation list, clear shortcuts. */
+.pose-detail { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.pose-detail .preset-grid { margin-bottom: 8px; }
+.hand-presets { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.hand-presets .field { min-width: 0; margin-bottom: 4px; }
+.hand-presets select { width: 100%; }

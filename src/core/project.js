@@ -1,5 +1,5 @@
 import { isFurnitureType } from "./furniture.js";
-import { validatePose, constrainPose, ANATOMICAL_RIG } from "./puppets.js";
+import { validatePose, constrainPose, ANATOMICAL_RIG, DETAILED_RIG } from "./puppets.js";
 import { validateSurfaces } from "./surfaces.js";
 import { validatePictorial } from "./pictorial.js";
 import {
@@ -171,9 +171,9 @@ export function validateProject(input) {
   };
 }
 function validatePoseForRig(pose,rig) {
-  const v=validatePose(pose);
-  if(rig===ANATOMICAL_RIG){
-    const c=constrainPose(v);
+  const v=validatePose(pose,rig);
+  if([ANATOMICAL_RIG,DETAILED_RIG].includes(rig)){
+    const c=constrainPose(v,rig);
     if(Object.keys(v).some(id=>v[id].some((n,i)=>n!==c[id][i])))fail("límites anatómicos de pose");
   }
   return v;
@@ -185,7 +185,7 @@ function validateSupport(support) {
 }
 function validatePoseRig(rig) {
   if(rig===undefined)return {};
-  if(rig!==ANATOMICAL_RIG)fail("sistema de articulaciones");
+  if(![ANATOMICAL_RIG,DETAILED_RIG].includes(rig))fail("sistema de articulaciones");
   return {poseRig:rig};
 }
 function validateLibrary(poses = []) {

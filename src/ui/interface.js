@@ -1,5 +1,5 @@
 import { FURNITURE, missingFurniture } from "../core/furniture.js";
-import { JOINTS, PRESETS, COMPOSITION_PRESETS, jointControls, PUPPET_HEIGHT } from "../core/puppets.js";
+import { jointGroups, PRESETS, COMPOSITION_PRESETS, jointControls, PUPPET_HEIGHT, DETAILED_RIG, HAND_PRESETS } from "../core/puppets.js";
 import { SURFACE_GROUPS } from "../core/surfaces.js";
 import { icon, hydrateIcons } from "./icons.js";
 import { RATIOS } from "../core/defaults.js";
@@ -538,10 +538,10 @@ export class Interface {
   figures() {
     const figures = this.state.models.map((m,i)=>({m,i})).filter(({m})=>m.kind==="puppet");
     const button=(action,label,m,extra="")=>`<button class="button ${extra}" data-action="${action}" data-id="${esc(m.id)}">${label}</button>`;
-    return `<div class="section"><button class="button primary full" data-action="puppet-new">${icon("plus")}Nuevo maniquí</button><p class="hint">Armá la pose aparte y congelala al incorporarla a la escena.</p></div>${figures.map(({m,i})=>{
+    return `<div class="section"><button class="button primary full" data-action="puppet-new">${icon("plus")}Nuevo maniquí básico</button><button class="button full" data-action="puppet-new-detailed">${icon("plus")}Nuevo maniquí detallado</button><p class="hint">Armá la pose aparte y congelala al incorporarla a la escena.</p></div>${figures.map(({m,i})=>{
       const path=`models.${i}`;
       return `<details class="model-card" ${(this.selectedFigure===m.id||(!this.selectedFigure&&i===figures[0].i))?"open":""}>
-      <summary>${icon("puppet")}<span class="model-name">${esc(m.name)}</span><span class="count">${(m.transform.scale*PUPPET_HEIGHT).toFixed(2)} m</span></summary><div class="model-content">
+      <summary>${icon("puppet")}<span class="model-name">${esc(m.name)}${m.poseRig===DETAILED_RIG?' · anatómico':""}</span><span class="count">${(m.transform.scale*PUPPET_HEIGHT).toFixed(2)} m</span></summary><div class="model-content">
       <label class="field"><span class="field-label">Nombre</span><input type="text" data-path="${path}.name" maxlength="100" value="${esc(m.name)}" aria-label="Nombre de figura"></label>
       ${this.toggle(path+".visible","Visible")}${this.toggle(path+".magnet","Imán de superficie")}
       <label class="field"><span class="field-label">Punto de apoyo</span><select data-path="${path}.support" aria-label="Punto de apoyo">${[["lowest","Punto más bajo (de pie / suelo)"],["pelvis","Pelvis (sentado)"],["torso","Torso (recostado)"]].map(([v,n])=>`<option value="${v}" ${(m.support??"lowest")===v?"selected":""}>${n}</option>`).join("")}</select></label>
@@ -549,7 +549,7 @@ export class Interface {
       <div class="field"><span class="field-label">Altura nominal (m)</span><input type="number" data-puppet-height="${esc(m.id)}" aria-label="Altura de figura" min="0.25" max="5" step="0.01" value="${(m.transform.scale*PUPPET_HEIGHT).toFixed(2)}"></div>
       ${this.range(path+".transform.rotation.1","Giro horizontal",-180,180,1,"°")}
       <details class="advanced"><summary>Posición y rotación fina</summary>${this.triple(path+".transform.position","Posición (m)")}${this.triple(path+".transform.rotation","Rotación (°)")}</details>
-      ${button("puppet-context","Editar pose en contexto",m,"full")}${button("puppet-workshop","Editar pose en taller",m,"full")}
+      ${button("puppet-context","Editar pose en contexto",m,"full")}${button("puppet-workshop","Editar pose en taller",m,"full")}${m.poseRig!==DETAILED_RIG?button("puppet-upgrade","Convertir en detallado",m,"full"):""}
       <div class="button-row">${button("puppet-snap","Reapoyar",m)}${button("puppet-duplicate","Duplicar",m)}${button("remove","Quitar",m)}</div></div></details>`;
     }).join("") || '<p class="hint">Todavía no hay maniquíes en esta composición.</p>'}
     <p class="hint">${figures.length} figuras · ${this.state.poses.length} poses guardadas. Se incluyen en el JSON.</p>`;
@@ -557,13 +557,15 @@ export class Interface {
   poseEditor() {
     const e=this.actions.editor;
     if(!e?.active)return "";
-    const pose=e.record.pose, joint=e.joint, values=pose[joint];
+    const pose=e.record.pose, joint=e.joint, values=pose[joint], detailed=e.record.poseRig===DETAILED_RIG;
     const opts=(list)=>list.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("");
     return `<div class="pose-toolbar"><button class="button primary" data-action="puppet-confirm">${e.original||this.state.models.some(m=>m.id===e.record.id)?"Aplicar pose":"Incorporar a la escena"}</button><button class="button" data-action="puppet-cancel">Cancelar</button></div>
-    <p class="hint">${e.contextual?"Edición local: la cámara y la escena original quedan intactas.":"Taller independiente. Tocá una parte del maniquí o elegí una articulación."}</p>
+    <p class="hint">${detailed?"Maniquí anatómico · 53 articulaciones. ":""}${e.contextual?"Edición local: la cámara y la escena original quedan intactas.":"Taller independiente. Tocá una parte del maniquí o elegí una articulación."}</p>
     <div class="button-row pose-views">${[["front","Frente"],["left","Perfil"],["back","Dorso"],["three","3/4"]].map(([v,n])=>`<button class="button" data-action="puppet-view" data-value="${v}">${n}</button>`).join("")}</div>
-    <label class="field"><span class="field-label">Pose inicial</span><select data-pose-field="preset"><option value="">Elegí una pose…</option><optgroup label="Preestablecidas">${opts(PRESETS)}</optgroup><optgroup label="Mi composición · los diez personajes">${COMPOSITION_PRESETS.map((p,i)=>`<option value="composition:${i}">${esc(p.name)}</option>`).join("")}</optgroup>${this.state.poses.length?`<optgroup label="Mis poses">${this.state.poses.map((p,i)=>`<option value="saved:${i}">${esc(p.name)}</option>`).join("")}</optgroup>`:""}</select></label>
-    <label class="field"><span class="field-label">Articulación</span><select data-pose-field="joint" aria-label="Articulación">${JOINTS.map(([id,label])=>`<option value="${id}" ${id===joint?"selected":""}>${label}</option>`).join("")}</select></label>
+    ${detailed?`<div class="section pose-detail"><h3 class="section-title">Primeros planos</h3><div class="preset-grid">${[["hand-l","Mano izq."],["hand-r","Mano der."],["foot-l","Pie izq."],["foot-r","Pie der."]].map(([v,n])=>`<button data-action="puppet-view" data-value="${v}">${n}</button>`).join("")}</div>
+    <div class="hand-presets">${[["l","Mano izq."],["r","Mano der."]].map(([s,n])=>`<label class="field"><span class="field-label">${n} · gesto rápido</span><select data-pose-field="hand:${s}" aria-label="Gesto ${n}"><option value="">Elegir gesto…</option>${HAND_PRESETS.map(([id,label])=>`<option value="${id}">${label}</option>`).join("")}</select></label>`).join("")}</div></div>`:""}
+    <label class="field"><span class="field-label">Pose inicial</span><select data-pose-field="preset"><option value="">Elegí una pose…</option><optgroup label="Preestablecidas">${opts(PRESETS)}</optgroup><optgroup label="Mi composición · los diez personajes">${COMPOSITION_PRESETS.map((p,i)=>`<option value="composition:${i}">${esc(p.name)}</option>`).join("")}</optgroup>${this.state.poses.length?`<optgroup label="Mis poses">${this.state.poses.map((p,i)=>`<option value="saved:${i}">${esc(p.name)}${p.poseRig===DETAILED_RIG?" · detallada":""}</option>`).join("")}</optgroup>`:""}</select></label>
+    <label class="field"><span class="field-label">Articulación</span><select data-pose-field="joint" aria-label="Articulación">${jointGroups(e.record.poseRig).map(([group,items])=>`<optgroup label="${group}">${items.map(([id,label])=>`<option value="${id}" ${id===joint?"selected":""}>${label}</option>`).join("")}</optgroup>`).join("")}</select></label>
     <div class="pose-axes">${jointControls(joint).map(c=>`<div class="field"><span class="field-label">${c.label}<output>${values[c.axis]*c.sign||0}°</output></span><div class="pose-adjust"><button type="button" class="button" aria-label="Reducir ${c.label} 5 grados" data-action="puppet-adjust" data-value="${c.axis}:-5">−</button><input type="range" aria-label="${c.label}" data-pose-field="axis:${c.axis}" min="${c.min}" max="${c.max}" step="1" value="${values[c.axis]*c.sign||0}"><button type="button" class="button" aria-label="Aumentar ${c.label} 5 grados" data-action="puppet-adjust" data-value="${c.axis}:5">+</button></div></div>`).join("")}</div>
     <button class="button full" data-action="puppet-reset-joint">Restablecer articulación</button>
     ${e.contextual?`<label class="field"><span class="field-label">Contexto cercano</span><select data-pose-field="radius"><option value="0.5" ${e.radius===.5?"selected":""}>0,5 m</option><option value="1" ${e.radius===1?"selected":""}>1 m</option><option value="2" ${e.radius===2?"selected":""}>2 m</option><option value="4" ${e.radius===4?"selected":""}>4 m</option></select></label>

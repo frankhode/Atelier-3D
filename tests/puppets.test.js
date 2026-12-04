@@ -138,3 +138,59 @@ test("seat and torso support can ignore limbs hanging lower than the support sur
  assert.equal(validateProject(JSON.parse(serializeProject(state))).models[1].support,"torso");
  m.clear();
 });
+
+test("detailed figure adds 36 independent pivots and preserves basic body rotations and standing height",async()=>{
+ const {DETAILED_RIG,jointsForRig,adaptPose}=await import("../src/core/puppets.js");
+ const original=PRESETS[5].pose, detailed=adaptPose(original,ANATOMICAL_RIG,DETAILED_RIG);
+ for(const [id] of JOINTS)assert.deepEqual(detailed[id],original[id]);
+ const neutral=neutralPose(DETAILED_RIG),p=buildPuppet(neutral,undefined,undefined,DETAILED_RIG);
+ assert.equal(p.joints.size,53);assert.equal(p.joints.size,jointsForRig(DETAILED_RIG).length);
+ assert.ok(jointsForRig(DETAILED_RIG).every(([id])=>p.joints.has(id)));
+ const box=new THREE.Box3().setFromObject(p.root,true);
+ assert.ok(Math.abs(box.min.y)<1e-6&&Math.abs(box.max.y-PUPPET_HEIGHT)<1e-6);
+ const point=id=>p.joints.get(id).getWorldPosition(new THREE.Vector3());
+ const finger=point("lIndex3"),other=point("lMiddle3"),right=point("rIndex3");
+ const adjusted=setJointControl(neutral,"lIndex1",0,70,DETAILED_RIG);
+ applyPuppetPose(p,adjusted);
+ assert.ok(finger.distanceTo(point("lIndex3"))>.035);
+ assert.ok(other.distanceTo(point("lMiddle3"))<1e-8);
+ assert.ok(right.distanceTo(point("rIndex3"))<1e-8);
+ const toeShape=p.joints.get("rBigToe").children.find(o=>o.name==="Dedo gordo");
+ const toes=toeShape.getWorldPosition(new THREE.Vector3());adjusted.rToes=[25,0,0];applyPuppetPose(p,adjusted);
+ assert.ok(toes.distanceTo(toeShape.getWorldPosition(new THREE.Vector3()))>.008,"the articulated metatarsal moves the visible toes");
+ const elbow=point("lElbow");adjusted.lClavicle=[0,0,20];applyPuppetPose(p,adjusted);
+ assert.ok(elbow.distanceTo(point("lElbow"))>.03);
+});
+
+test("detailed hand gestures, limits, saved pose library and JSON never mutate a basic pose",async()=>{
+ const {DETAILED_RIG,HAND_PRESETS,handPreset,adaptPose}=await import("../src/core/puppets.js");
+ const state=defaultProject(),basic=newPuppet("Básico",COMPOSITION_PRESETS[2].pose);
+ const before=structuredClone(basic);state.models.push(basic);
+ const detail=newPuppet("Detalle",basic.pose,DETAILED_RIG);
+ assert.notEqual(detail.id,basic.id);assert.deepEqual(basic,before);
+ for(const [key] of HAND_PRESETS){
+   const p=handPreset(detail.pose,"l",key);
+   assert.deepEqual(constrainPose(p,DETAILED_RIG),p);
+   for(const id of Object.keys(detail.pose).filter(id=>!/^l(Thumb|Index|Middle|Ring|Little)/.test(id)))assert.deepEqual(p[id],detail.pose[id]);
+ }
+ detail.pose=handPreset(detail.pose,"l","point");
+ assert.deepEqual(detail.pose.lIndex1,[0,0,0]);assert.ok(detail.pose.lMiddle2[0]<-60);
+ detail.pose=handPreset(detail.pose,"r","fist");assert.ok(detail.pose.rIndex2[0]<-60);
+ state.models.push(detail);state.poses.push({name:"Gesto",pose:copyPose(detail.pose,DETAILED_RIG),poseRig:DETAILED_RIG});
+ assert.deepEqual(validateProject(JSON.parse(serializeProject(state))),state);
+ const bad=structuredClone(state);bad.models[2].pose.lIndex2=[-170,0,0];
+ assert.throws(()=>validateProject(bad),/límites anatómicos/);
+ const incomplete=structuredClone(state);delete incomplete.models[2].pose.lThumb3;
+ assert.throws(()=>validateProject(incomplete),/Articulación inválida/);
+ for(const [id] of JOINTS)assert.deepEqual(adaptPose(detail.pose,DETAILED_RIG,ANATOMICAL_RIG)[id],basic.pose[id]);
+ assert.deepEqual(state.models[1],before);
+});
+
+test("the pinch gesture brings both articulated fingertips together on either hand",async()=>{
+ const {DETAILED_RIG,handPreset}=await import("../src/core/puppets.js");
+ for(const side of ["l","r"]){
+  const p=buildPuppet(handPreset(neutralPose(DETAILED_RIG),side,"pinch"),undefined,undefined,DETAILED_RIG);
+  const tip=(id,len)=>p.joints.get(side+id).localToWorld(new THREE.Vector3(0,-len,0));
+  assert.ok(tip("Index3",.017).distanceTo(tip("Thumb3",.021))<.012);
+ }
+});

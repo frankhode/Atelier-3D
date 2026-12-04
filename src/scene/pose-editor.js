@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildPuppet, applyPuppetPose, applyFigureTransform, figureBase } from "./puppets.js";
-import { constrainPose, migrateLegacyPose, ANATOMICAL_RIG } from "../core/puppets.js";
+import { constrainPose, adaptPose, ANATOMICAL_RIG, DETAILED_RIG } from "../core/puppets.js";
 
 // One WebGL context. The workshop has an independent scene, while contextual
 // editing temporarily substitutes a draft in the real scene, keeping the
@@ -14,7 +14,10 @@ export class PoseEditor {
   }
   start(record, contextual=false){
     this.close();
-    this.record=structuredClone(record);this.record.pose=record.poseRig===ANATOMICAL_RIG?constrainPose(record.pose):migrateLegacyPose(record.pose);this.record.poseRig=ANATOMICAL_RIG;this.contextual=contextual;this.radius=1;
+    this.record=structuredClone(record);
+    this.record.poseRig=record.poseRig===DETAILED_RIG?DETAILED_RIG:ANATOMICAL_RIG;
+    this.record.pose=adaptPose(record.pose,record.poseRig,this.record.poseRig);
+    this.contextual=contextual;this.radius=1;
     this.joint="lShoulder";this.nameDraft="";
     this.original=contextual?this.models.entries.get(record.id):null;
     this.material=contextual && this.original ? this.original.objects[0].mesh.material :
@@ -42,7 +45,7 @@ export class PoseEditor {
       if(!g||g.id!==e.pointerId||Math.hypot(e.clientX-g.x,e.clientY-g.y)>7)return;
       const r=this.canvas.getBoundingClientRect();
       this.ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),this.camera);
-      const hit=this.ray.intersectObject(this.preview.root,true)[0];
+      const hit=this.ray.intersectObject(this.focusedPart||this.preview.root,true)[0];
       if(hit?.object.userData.joint){this.joint=hit.object.userData.joint;this.onSelect?.();}
     };
     this.cancelGesture=()=>this.gesture=null;
@@ -53,14 +56,20 @@ export class PoseEditor {
   }
   get active(){return !!this.record;}
   fit(view="front"){
-    const box=new THREE.Box3().setFromObject(this.preview.root,true);
+    const match=view.match(/^(hand|foot)-([lr])$/);
+    const part=match&&this.record.poseRig===DETAILED_RIG?
+      this.preview.joints.get(match[2]+(match[1]==="hand"?"Wrist":"Ankle")):null;
+    this.focusedPart=part||null;
+    const box=new THREE.Box3().setFromObject(part||this.preview.root,true);
     const center=box.getCenter(new THREE.Vector3());
     const size=box.getSize(new THREE.Vector3());
     this.controls.target.copy(center);
     const dirs={front:[0,.08,1],left:[-1,.08,0],right:[1,.08,0],back:[0,.08,-1],three:[1,.6,1]};
-    this.camera.position.copy(center).add(new THREE.Vector3(...(dirs[view]||dirs.front)).normalize().multiplyScalar(Math.max(3,size.length()*2)));
+    const direction=new THREE.Vector3(...(part?(match[1]==="hand"?[0,.10,1]:[0,1,.8]):dirs[view]||dirs.front));
+    if(part)direction.applyQuaternion(part.getWorldQuaternion(new THREE.Quaternion()));
+    this.camera.position.copy(center).add(direction.normalize().multiplyScalar(Math.max(part ? .5 : 3,size.length()*2)));
     this.camera.zoom=1;
-    this.viewSize=Math.max(size.y,size.x,size.z,.4)*1.25;
+    this.viewSize=Math.max(size.y,size.x,size.z,part ? .12 : .4)*(part?1.35:1.25);
     this.resize(this.viewport.width/this.viewport.height||1);
     this.controls.update();this.viewport.requestRender();
   }
@@ -71,7 +80,7 @@ export class PoseEditor {
     this.camera.updateProjectionMatrix();
   }
   changePose(pose, rotation){
-    this.record.pose=constrainPose(pose);
+    this.record.pose=constrainPose(pose,this.record.poseRig);
     if(rotation)this.record.poseRotation=rotation.slice();
     applyPuppetPose(this.preview,this.record.pose,this.record.poseRotation);
     if(!this.contextual){this.preview.root.position.y-=figureBase(this.preview.root);this.preview.root.updateMatrixWorld(true);}
@@ -84,10 +93,24 @@ export class PoseEditor {
   render(){
     const {renderer,scene}=this.viewport,root=this.preview.root;
     this.preview.joints.get(this.joint).getWorldPosition(this.marker.position);
-    this.marker.scale.setScalar(Math.max(.2,this.contextual?this.record.transform.scale:1));
+    const digit=/^[lr](?:Thumb|Index|Middle|Ring|Little)[123]$|BigToe$|Toes$/.test(this.joint);
+    const detailMarker=this.record.poseRig===DETAILED_RIG&&
+      (digit||this.focusedPart||/Wrist$|Ankle$/.test(this.joint));
+    this.marker.scale.setScalar((digit ? .20 : detailMarker ? .35 : 1)*Math.max(.2,this.contextual?this.record.transform.scale:1));
     const target=this.contextual?scene:this.workshop;
     const originalVisible=this.original?.wrapper.visible;
     const previousPlanes=renderer.clippingPlanes, exposure=renderer.toneMappingExposure;
+    const isolated=[];
+    // The workshop close-up isolates the hand/foot, even when its pose puts
+    // another limb in front. Contextual edits keep the nearby scene visible.
+    if(this.focusedPart&&!this.contextual){
+      root.traverse(o=>{
+        if(!o.isMesh||!o.visible)return;
+        let parent=o;while(parent&&parent!==this.focusedPart)parent=parent.parent;
+        if(!parent){isolated.push(o);o.visible=false;}
+      });
+      this.grid.visible=false;
+    }
     if(this.contextual){
       if(this.original)this.original.wrapper.visible=false;
       target.add(root);
@@ -103,6 +126,8 @@ export class PoseEditor {
     try{renderer.render(target,this.camera);}finally{
       target.remove(this.marker);
       if(this.contextual){target.remove(root);if(this.original)this.original.wrapper.visible=originalVisible;}
+      isolated.forEach(o=>o.visible=true);
+      if(this.grid)this.grid.visible=true;
       renderer.clippingPlanes=previousPlanes;renderer.toneMappingExposure=exposure;
     }
   }
@@ -116,7 +141,7 @@ export class PoseEditor {
     geos.forEach(g=>g.dispose());
     this.marker.geometry.dispose();this.marker.material.dispose();
     if(!this.contextual){this.material.dispose();this.grid.geometry.dispose();this.grid.material.dispose();}
-    this.record=null;this.preview=null;this.original=null;this.workshop=null;
+    this.record=null;this.preview=null;this.original=null;this.workshop=null;this.grid=null;this.focusedPart=null;
     this.rig.controls.enabled=!this.rig.state.camera.locked;
     this.viewport.requestRender();
   }

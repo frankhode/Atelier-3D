@@ -3,6 +3,16 @@ import { Euler, Quaternion, MathUtils } from "three";
 // Poses use local joint rotations in degrees. A figure's transform remains
 // independent of the pose, so placement never changes individual joints.
 export const PUPPET_HEIGHT = 1.75;
+export const ANATOMICAL_RIG = "anatomical-v1";
+export const DETAILED_RIG = "anatomical-detail-v1";
+export const DIGITS = [
+  ["Thumb","Pulgar"],["Index","Índice"],["Middle","Medio"],
+  ["Ring","Anular"],["Little","Meñique"],
+];
+export const HAND_PRESETS = [
+  ["open","Abierta"],["relaxed","Relajada"],["fist","Puño"],
+  ["point","Señalar"],["pinch","Pinza"],["grip","Agarrar"],
+];
 export const JOINTS = [
   ["pelvis", "Pelvis"], ["waist", "Cintura"], ["chest", "Tórax"],
   ["neck", "Cuello"], ["head", "Cabeza"],
@@ -12,7 +22,18 @@ export const JOINTS = [
     [s+"Knee", "Rodilla "+side], [s+"Ankle", "Tobillo "+side],
   ]),
 ];
-export const neutralPose = () => Object.fromEntries(JOINTS.map(([id])=>[id,[0,0,0]]));
+export const DETAIL_BODY_JOINTS = [["lClavicle","Clavícula izq."],["rClavicle","Clavícula der."]];
+export const handJoints = s => DIGITS.flatMap(([id,label])=>[1,2,3].map(n=>[
+  s+id+n, label+" · "+(id==="Thumb"?["oposición","proximal","distal"][n-1]:["nudillo","falange media","falange distal"][n-1])
+]));
+export const footJoints = s => [[s+"Toes","Antepié / dedos"],[s+"BigToe","Dedo gordo"]];
+export const jointGroups = rig => rig===DETAILED_RIG ? [
+  ["Cuerpo", [...JOINTS,...DETAIL_BODY_JOINTS]],
+  ["Mano izquierda",handJoints("l")],["Mano derecha",handJoints("r")],
+  ["Pie izquierdo",footJoints("l")],["Pie derecho",footJoints("r")],
+] : [["Cuerpo",JOINTS]];
+export const jointsForRig = rig => jointGroups(rig).flatMap(([,joints])=>joints);
+export const neutralPose = (rig = ANATOMICAL_RIG) => Object.fromEntries(jointsForRig(rig).map(([id])=>[id,[0,0,0]]));
 
 // Conservative artistic articulation limits, not a clinical range-of-motion
 // model. Each control has an anatomical name and friendly positive direction.
@@ -20,6 +41,21 @@ export const neutralPose = () => Object.fromEntries(JOINTS.map(([id])=>[id,[0,0,
 const control=(axis,label,min,max,sign=1)=>({axis,label,min,max,sign});
 export function jointControls(id){
   const side=id.startsWith("l")?1:-1;
+  if(id.endsWith("Clavicle"))return [
+    control(2,"Elevar / descender hombro",-12,25,side),
+    control(1,"Adelantar / retraer hombro",-18,25,-side)];
+  if(id.endsWith("Toes"))return [control(0,"Flexión del antepié / elevar dedos",-45,35)];
+  if(id.endsWith("BigToe"))return [control(0,"Flexión del dedo gordo",-35,40),control(1,"Separar / acercar",-12,18,-side)];
+  const digit=id.match(/^[lr](Thumb|Index|Middle|Ring|Little)([123])$/);
+  if(digit){
+    const [,name,part]=digit;
+    if(name==="Thumb"){
+      if(part==="1")return [control(2,"Oposición / abrir",-20,50,side),control(0,"Flexión / separar palma",-25,55,-1),control(1,"Rotación del pulgar",-25,40,side)];
+      return [control(0,part==="2"?"Flexión proximal":"Flexión distal",0,part==="2"?65:80,-1)];
+    }
+    if(part==="1")return [control(0,"Flexión del nudillo",-15,95,-1),control(2,"Separar / acercar dedo",-18,18,side)];
+    return [control(0,part==="2"?"Flexión media":"Flexión distal",0,part==="2"?110:80,-1)];
+  }
   if(id.endsWith("Knee"))return [control(0,"Flexión de rodilla",0,145)];
   if(id.endsWith("Elbow"))return [control(0,"Flexión de codo",0,150,-1),control(1,"Giro del antebrazo",-80,80,side)];
   if(id.endsWith("Shoulder"))return [
@@ -41,9 +77,9 @@ export function jointControls(id){
   };
   return torso[id]??[];
 }
-export function validatePose(pose) {
+export function validatePose(pose,rig=ANATOMICAL_RIG) {
   if (!pose || typeof pose !== "object") throw Error("Pose inválida.");
-  return Object.fromEntries(JOINTS.map(([id]) => {
+  return Object.fromEntries(jointsForRig(rig).map(([id]) => {
     const v=pose[id];
     if (!Array.isArray(v)||v.length!==3||v.some(n=>!Number.isFinite(n)||Math.abs(n)>180)) throw Error("Articulación inválida: "+id);
     return [id,v.slice()];
@@ -53,23 +89,22 @@ export const copyPose = validatePose;
 const clamp = (n,min,max)=>Math.max(min,Math.min(max,n));
 // Only drafts are constrained. A scene saved by an older version still loads
 // literally; editing and confirming a draft is the explicit migration.
-export function constrainPose(pose){
-  const v=copyPose(pose), constrained=neutralPose();
-  for(const [id] of JOINTS){
+export function constrainPose(pose,rig=ANATOMICAL_RIG){
+  const v=copyPose(pose,rig), constrained=neutralPose(rig);
+  for(const [id] of jointsForRig(rig)){
     for(const c of jointControls(id)){
       constrained[id][c.axis]=clamp(v[id][c.axis]*c.sign,c.min,c.max)*c.sign || 0;
     }
   }
   return constrained;
 }
-export function setJointControl(pose,id,axis,value){
-  const v=constrainPose(pose), c=jointControls(id).find(c=>c.axis===axis);
+export function setJointControl(pose,id,axis,value,rig=ANATOMICAL_RIG){
+  const v=constrainPose(pose,rig), c=jointControls(id).find(c=>c.axis===axis);
   if(c&&Number.isFinite(value))v[id][axis]=clamp(value,c.min,c.max)*c.sign||0;
   return v;
 }
-export const ANATOMICAL_RIG = "anatomical-v1";
 export function jointRotationOrder(id,rig){
-  return rig===ANATOMICAL_RIG && /(?:Shoulder|Hip)$/.test(id)?"XZY":"XYZ";
+  return [ANATOMICAL_RIG,DETAILED_RIG].includes(rig) && /(?:Shoulder|Hip)$/.test(id)?"XZY":"XYZ";
 }
 export function migrateLegacyPose(pose){
   const v=copyPose(pose);
@@ -164,7 +199,42 @@ export const COMPOSITION_PRESETS=[
   },{rShoulder:[17,72,-46],rElbow:[-109,0,0]})}
 ];
 
-export function newPuppet(name, pose = PRESETS[0].pose) {
+// One-click gestures are small editable starting points, only for the requested
+// hand. The other hand, body pose and foot articulation remain untouched.
+export function handPreset(pose,side,name){
+  const p=copyPose(pose,DETAILED_RIG);
+  if(!["l","r"].includes(side)||!HAND_PRESETS.some(([id])=>id===name))return p;
+  const sign=side==="l"?1:-1;
+  const bends={
+    open:[[0,0,0],[0,0,0],[0,0,0],[0,0,0]],
+    relaxed:[[9,18,10],[12,22,14],[16,28,18],[20,32,22]],
+    fist:[[74,90,65],[80,96,70],[84,102,72],[88,105,72]],
+    point:[[0,0,0],[73,80,55],[80,88,65],[84,95,70]],
+    pinch:[[48,73,53],[27,36,23],[37,53,35],[48,62,41]],
+    grip:[[40,62,40],[48,68,45],[55,73,50],[60,78,55]],
+  }[name];
+  for(const [i,[id]] of DIGITS.slice(1).entries()){
+    const spread=(name==="open"?[-10,-3,5,12][i]:name==="pinch"&&i===0?-4:0)*sign;
+    for(let j=1;j<=3;j++)p[side+id+j]=[-bends[i][j-1]||0,0,j===1?spread:0];
+  }
+  const thumb={open:[-7,0,-12,5,3],relaxed:[-12,3,5,12,8],fist:[-28,15,29,32,22],
+    point:[-20,12,24,25,18],pinch:[-17,15,29,28,26],grip:[-20,10,24,27,20]}[name];
+  p[side+"Thumb1"]=[thumb[0],thumb[1]*sign,thumb[2]*sign];
+  p[side+"Thumb2"]=[-thumb[3],0,0];p[side+"Thumb3"]=[-thumb[4],0,0];
+  return constrainPose(p,DETAILED_RIG);
+}
+// Explicit conversion: old pose data keeps its original rig until a user
+// chooses to make a detailed draft. Shared joints retain exactly their angles.
+export function adaptPose(pose,sourceRig,targetRig){
+  if(sourceRig===targetRig)return constrainPose(pose,targetRig);
+  const source=sourceRig===undefined?migrateLegacyPose(pose):constrainPose(pose,sourceRig);
+  if(targetRig!==DETAILED_RIG)return constrainPose(source,targetRig);
+  let target=neutralPose(DETAILED_RIG);
+  target=handPreset(handPreset(target,"l","relaxed"),"r","relaxed");
+  for(const [id] of JOINTS)target[id]=source[id].slice();
+  return constrainPose(target,DETAILED_RIG);
+}
+export function newPuppet(name, pose = PRESETS[0].pose, rig = ANATOMICAL_RIG) {
   return {id:"puppet-"+crypto.randomUUID(), name, kind:"puppet", source:null, visible:true, hidden:[],
-    pose:constrainPose(pose), poseRig:ANATOMICAL_RIG, magnet:true, transform:{position:[0,0,0],rotation:[0,0,0],scale:1}};
+    pose:adaptPose(pose,pose.lIndex1?DETAILED_RIG:ANATOMICAL_RIG,rig), poseRig:rig, magnet:true, transform:{position:[0,0,0],rotation:[0,0,0],scale:1}};
 }

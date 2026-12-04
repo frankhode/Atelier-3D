@@ -437,3 +437,20 @@ test("furniture catalog dispatches individual and set additions and disables exi
   assert.ok(d.querySelector('[data-path="models.1.transform.scale"]'));
   await f.window.happyDOM.close();
 });
+
+test("detailed mannequin offers grouped phalanges, hand presets, closeups, and explicit conversion",async()=>{
+ const f=await fixture(),d=f.document,{newPuppet,DETAILED_RIG}=await import("../src/core/puppets.js");
+ const basic=newPuppet("Básico"), detailed=newPuppet("Detallado",undefined,DETAILED_RIG);
+ f.state.models.push(basic,detailed);f.ui.open("figures");
+ d.querySelector('[data-action="puppet-new-detailed"]').click();
+ assert.deepEqual(f.calls.at(-1),["puppet-new-detailed",undefined,undefined]);
+ assert.equal(d.querySelectorAll('[data-action="puppet-upgrade"]').length,1);
+ f.ui.actions.editor={active:true,record:detailed,joint:"lIndex2",contextual:false,nameDraft:""};
+ f.ui.open("poseEditor");
+ assert.equal(d.querySelectorAll('[data-pose-field="joint"] option').length,53);
+ assert.equal(d.querySelectorAll('[data-pose-field^="hand:"]').length,2);
+ assert.ok(d.querySelector('[data-action="puppet-view"][data-value="hand-l"]'));
+ assert.ok(d.querySelector('[data-action="puppet-view"][data-value="foot-r"]'));
+ assert.equal(d.querySelector('.pose-axes input[type=range]').max,"110");
+ await f.window.happyDOM.close();
+});

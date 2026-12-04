@@ -18,7 +18,7 @@ import { angleForDiameter, BEAM_PRESETS } from "./core/light-beam.js";
 import { missingFurniture } from "./core/furniture.js";
 import { furnitureRecord } from "./scene/furniture.js";
 import { ModelManager, recordFromFile } from "./scene/models.js";
-import { JOINTS, PRESETS, COMPOSITION_PRESETS, ANATOMICAL_RIG, migrateLegacyPose, jointControls, setJointControl, PUPPET_HEIGHT, newPuppet, copyPose } from "./core/puppets.js";
+import { jointsForRig, PRESETS, COMPOSITION_PRESETS, ANATOMICAL_RIG, DETAILED_RIG, adaptPose, handPreset, jointControls, setJointControl, PUPPET_HEIGHT, newPuppet, copyPose } from "./core/puppets.js";
 import { PoseEditor } from "./scene/pose-editor.js";
 import { figureBase, nearestSupport, pickSupport, placeFigure, snapFigure } from "./scene/puppets.js";
 import { Vector2, Vector3 } from "three";
@@ -355,7 +355,10 @@ async function boot() {
     poseInput(field,value){
       if(!editor.active)return;
       if(field==="name"){editor.nameDraft=value;return;}
-      if(field==="joint"&&JOINTS.some(([id])=>id===value)){editor.joint=value;ui.refresh();viewport.requestRender();return;}
+      if(field==="joint"&&jointsForRig(editor.record.poseRig).some(([id])=>id===value)){editor.joint=value;ui.refresh();viewport.requestRender();return;}
+      if(field.startsWith("hand:")&&value&&editor.record.poseRig===DETAILED_RIG){
+        editor.changePose(handPreset(editor.record.pose,field.slice(5),value));ui.refresh();return;
+      }
       if(field==="preset"&&value!==""){
         const preset=value.startsWith("saved:")?state.poses[Number(value.slice(6))]:value.startsWith("composition:")?COMPOSITION_PRESETS[Number(value.slice(12))]:PRESETS[Number(value)];
         if(preset){
@@ -364,14 +367,14 @@ async function boot() {
             if(value.startsWith("composition:"))editor.record.name=preset.name;
             else editor.record.name="Maniquí "+(state.models.filter(m=>m.kind==="puppet").length+1);
           }
-          const pose=value.startsWith("saved:")&&preset.poseRig!==ANATOMICAL_RIG?migrateLegacyPose(preset.pose):preset.pose;
+          const pose=adaptPose(preset.pose,value.startsWith("saved:")?preset.poseRig:ANATOMICAL_RIG,editor.record.poseRig);
           editor.record.support=preset.support??"lowest";
           editor.changePose(pose,preset.rotation??[0,0,0]);editor.fit("front");ui.refresh();
         }return;
       }
       if(field.startsWith("axis:")){
         const axis=Number(field.slice(5));
-        editor.changePose(setJointControl(editor.record.pose,editor.joint,axis,Number(value)));
+        editor.changePose(setJointControl(editor.record.pose,editor.joint,axis,Number(value),editor.record.poseRig));
       }else if(field==="radius"){editor.radius=Number(value);viewport.requestRender();}
       else if(field==="offset")editor.offset(Number(value));
     },
@@ -399,34 +402,44 @@ async function boot() {
           ui.open("objects");ui.refresh();changed();
           ui.notify(records.length===1?records[0].name+" incorporado a la escena.":records.length+" muebles incorporados a la escena.");
         });
-      } else if (name === "puppet-new") {
+      } else if (name === "puppet-new" || name === "puppet-new-detailed") {
         if(state.models.length>=100){ui.notify("Máximo de 100 modelos por composición.");return;}
         const n=state.models.filter(m=>m.kind==="puppet").length+1;
-        startPose(newPuppet("Maniquí "+n),false);
+        startPose(newPuppet("Maniquí "+n,undefined,name==="puppet-new-detailed"?DETAILED_RIG:ANATOMICAL_RIG),false);
       } else if (name === "puppet-confirm") {await confirmPose();}
       else if (name === "puppet-cancel") {closePose();ui.open("figures");}
-      else if (name === "puppet-view" && editor.active) editor.fit(value);
+      else if (name === "puppet-view" && editor.active) {
+        const match=value.match(/^(hand|foot)-([lr])$/);
+        if(match&&editor.record.poseRig===DETAILED_RIG){
+          editor.joint=match[2]+(match[1]==="hand"?"Wrist":"Toes");ui.refresh();
+        }
+        editor.fit(value);
+      }
       else if(name==="puppet-adjust" && editor.active){
         const [axis,delta]=String(value).split(":").map(Number);
         const c=jointControls(editor.joint).find(c=>c.axis===axis);
         if(c&&Number.isFinite(delta)){
-          editor.changePose(setJointControl(editor.record.pose,editor.joint,axis,editor.record.pose[editor.joint][axis]*c.sign+delta));
+          editor.changePose(setJointControl(editor.record.pose,editor.joint,axis,editor.record.pose[editor.joint][axis]*c.sign+delta,editor.record.poseRig));
           ui.syncPoseControls();
         }
       }
       else if (name === "puppet-reset-joint" && editor.active) {
-        const pose=copyPose(editor.record.pose);pose[editor.joint]=[0,0,0];editor.changePose(pose);ui.syncPoseControls();
+        const pose=copyPose(editor.record.pose,editor.record.poseRig);pose[editor.joint]=[0,0,0];editor.changePose(pose);ui.syncPoseControls();
       } else if (name === "puppet-save-pose" && editor.active) {
         const title=editor.nameDraft.trim();
         if(!title){ui.notify("Poné un nombre a la pose.");return;}
         const found=state.poses.find(p=>p.name===title);
         if(!found&&state.poses.length>=100){ui.notify("Máximo de 100 poses guardadas.");return;}
-        const saved={name:title,pose:copyPose(editor.record.pose),poseRig:ANATOMICAL_RIG,support:editor.record.support??"lowest",rotation:(editor.record.poseRotation??[0,0,0]).slice()};
+        const saved={name:title,pose:copyPose(editor.record.pose,editor.record.poseRig),poseRig:editor.record.poseRig,support:editor.record.support??"lowest",rotation:(editor.record.poseRotation??[0,0,0]).slice()};
         if(found)Object.assign(found,saved);else state.poses.push(saved);
         editor.nameDraft="";ui.refresh();changed();ui.notify("Pose guardada en la biblioteca.");
       } else if (name === "puppet-place" && model?.kind==="puppet") startPlacement(id);
       else if (name === "puppet-context" && model?.kind==="puppet") startPose(model,true);
       else if (name === "puppet-workshop" && model?.kind==="puppet") startPose(model,false);
+      else if (name === "puppet-upgrade" && model?.kind==="puppet" && model.poseRig!==DETAILED_RIG) {
+        const draft={...structuredClone(model),pose:adaptPose(model.pose,model.poseRig,DETAILED_RIG),poseRig:DETAILED_RIG,hidden:[]};
+        startPose(draft,false);ui.notify("Revisá y ajustá la versión detallada. Confirmar conserva la ubicación de la figura.");
+      }
       else if (name === "puppet-height" && model?.kind==="puppet") {
         const height=Number(value);
         if(!Number.isFinite(height)||height<.25||height>5)return;

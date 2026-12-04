@@ -70,6 +70,30 @@ try {
   await page.locator("#close-panel").click();
   await page.reload();await page.locator("#loading").waitFor({state:"hidden"});
   assert.equal((await get()).models.at(-1).pose.lKnee[0],55);
+  // Convert explicitly, preserving the existing body pose and scene ID.
+  await page.setViewportSize({width:1100,height:850});await delay(200);
+  await open();
+  const existing=(await get()).models.at(-1);
+  await page.locator("[data-action=puppet-upgrade]").click();
+  assert.equal(await page.locator("[data-pose-field=joint] option").count(),53);
+  await page.locator('[data-action=puppet-view][data-value="hand-l"]').click();
+  await page.locator('[data-pose-field="hand:l"]').selectOption("point");
+  await page.locator("[data-pose-field=joint]").selectOption("lIndex2");await rotate(25);
+  await delay(250);await page.screenshot({path:"artifacts/puppet-detailed-hand.png"});
+  await page.locator('[data-action=puppet-view][data-value="foot-r"]').click();
+  await rotate(-20);await delay(200);await page.screenshot({path:"artifacts/puppet-detailed-foot.png"});
+  await page.locator('[data-action=puppet-view][data-value="three"]').click();
+  await delay(250);await page.screenshot({path:"artifacts/puppet-detailed-body.png"});
+  await page.locator("[data-action=puppet-confirm]").click();
+  await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)||"null")?.models.at(-1).poseRig==="anatomical-detail-v1",key);
+  const upgraded=(await get()).models.at(-1);
+  assert.equal(upgraded.id,existing.id);
+  for(const id of Object.keys(existing.pose))assert.deepEqual(upgraded.pose[id],existing.pose[id]);
+  assert.equal(upgraded.pose.lIndex2[0],-25);
+  assert.equal(upgraded.pose.rToes[0],-20);
+  await page.locator("#close-panel").click();await page.reload();
+  await page.locator("#loading").waitFor({state:"hidden"});
+  assert.deepEqual((await get()).models.at(-1).pose,upgraded.pose);
   assert.deepEqual(errors,[]);
   console.log("Maniquíes: pose, apoyo, edición contextual, cancelación y recarga verificados en WebGL.");
 }finally{
